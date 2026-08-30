@@ -10,7 +10,9 @@ This file is the project's committed home for project-intrinsic agent knowledge:
 Read `contracts/protocol.md` for the wire spec.
 The game loads `contracts/skills.json` and `contracts/personas.json`.
 The Python controller loads `contracts/tools.json` and `contracts/personas.json`.
+TTS voices: `contracts/voices.json`.
 `--persona fox|owl|weasel` selects kit + prompt (default `fox`) and sends `hello.persona`.
+TTS uses `persona_default` in `contracts/voices.json`; unknown persona falls back to fox.
 v1 includes both transports: stdio (NDJSON, logs on stderr) and websocket (one JSON text frame per object).
 Do not invent new message types for new skills; add a row to `skills.json` and keep using `verb: "cast"`.
 Playable characters are rows in `personas.json`, not new verbs or a select UI.

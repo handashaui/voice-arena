@@ -1,0 +1,53 @@
+{
+  "provider": "fish-audio",
+  "model": "s2.1-pro",
+  "live_url": "wss://litellm.telos-agent.com/fish_audio/v1/tts/live?model=s2.1-pro",
+  "voices": {
+    "fox-jingling": {
+      "label": "精灵",
+      "reference_id": "b61e6776c64144239274379fc4445fc7",
+      "lang": "zh",
+      "notes": "cute energetic young character"
+    },
+    "fox-juese1": {
+      "label": "角色女1",
+      "reference_id": "c603e3c067584ae0af3bf7a44f429939",
+      "lang": "zh",
+      "notes": "fox alt"
+    },
+    "owl-aojiao": {
+      "label": "傲娇",
+      "reference_id": "8639d5c156bd4554b8deca511e5cade8",
+      "lang": "zh",
+      "notes": "女主角1 / 傲娇"
+    },
+    "owl-haibara": {
+      "label": "haibara2",
+      "reference_id": "6c26626eda5a43a394e964bad534a81c",
+      "lang": "zh",
+      "notes": "owl alt"
+    },
+    "weasel-huobao": {
+      "label": "火爆女声",
+      "reference_id": "df5d3404030f4c3a90f638931f3471d5",
+      "lang": "zh",
+      "notes": "weasel default"
+    },
+    "weasel-adxuejie": {
+      "label": "AD学姐",
+      "reference_id": "7f92f8afb8ec43bf81429cc1c9199cb1",
+      "lang": "zh",
+      "notes": "weasel alt"
+    }
+  },
+  "persona_default": {
+    "fox": "fox-jingling",
+    "owl": "owl-aojiao",
+    "weasel": "weasel-huobao"
+  },
+  "persona_alts": {
+    "fox": ["fox-juese1"],
+    "owl": ["owl-haibara"],
+    "weasel": ["weasel-adxuejie"]
+  }
+}

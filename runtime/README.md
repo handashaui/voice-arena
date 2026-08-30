@@ -10,8 +10,8 @@ Launch from the repo root:
 python tools/run.py --bus ws
 python tools/run.py --stack fast --bus ws
 python tools/run.py --bus stdio
-python tools/run.py --bus ws --stub --text "冲上去用火球" --no-tts --fake-llm
 python tools/run.py --bus ws --persona owl
+python tools/run.py --bus ws --stub --text "冲上去用火球" --no-tts --fake-llm
 tools/play.sh --stack current
 ```
 
@@ -19,6 +19,7 @@ tools/play.sh --stack current
 `--stub` talks to `tools/stub_bus.py` instead of Godot.
 `--text` injects one command and skips mic / VAD / ASR.
 `--persona fox|owl|weasel` selects kit + prompt (default `fox`).
+TTS voices live in `contracts/voices.json`; `TtsSession` looks up `persona_default`.
 `--llm-model` / `--voice` override one run.
 Swap map: `docs/techstack.md`.
 

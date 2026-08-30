@@ -79,7 +79,10 @@ Against a running game (windowed websocket default):
 ```
 tools/run_game.sh
 .venv/bin/python tools/run.py --bus ws
+.venv/bin/python tools/run.py --bus ws --persona owl
 ```
+
+`--persona fox` (default) / `owl` / `weasel` selects kit + prompt and the TTS voice in `contracts/voices.json`.
 
 One command, named stack (starts the Godot window if port 9080 is free):
 

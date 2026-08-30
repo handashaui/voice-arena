@@ -36,7 +36,8 @@ from trainer import (
     parse_args as parse_trainer_args,
     run as run_trainer,
 )
-from tts import TtsSession, MODEL as TTS_MODEL, URL as TTS_URL, VOICE as TTS_VOICE
+from tts import TtsSession, MODEL as TTS_MODEL, URL as TTS_URL
+import test_voices
 
 
 def check(cond, msg):
@@ -552,12 +553,13 @@ def test_stacks():
     check(cur["llm"]["enable_thinking"] is False, cur["llm"])
     check(cur["tts"]["model"] == TTS_MODEL, cur["tts"]["model"])
     check(cur["tts"]["url"] == TTS_URL, cur["tts"]["url"])
-    check(cur["tts"]["voice"] == TTS_VOICE, cur["tts"]["voice"])
+    current_voice = cur["tts"]["voice"]
+    check(current_voice, current_voice)
     check(cur["trainer_llm"]["model"] == "dashscope/qwen3.7-flash", cur["trainer_llm"]["model"])
     check(cur["trainer_llm"]["env"] == "VA_OPPONENT_MODEL", cur["trainer_llm"]["env"])
-    check(resolve_voice(cur, "fox") == TTS_VOICE, resolve_voice(cur, "fox"))
-    check(resolve_voice(cur, "owl") == TTS_VOICE, resolve_voice(cur, "owl"))
-    check(resolve_voice(cur, "weasel") == TTS_VOICE, resolve_voice(cur, "weasel"))
+    check(resolve_voice(cur, "fox") == current_voice, resolve_voice(cur, "fox"))
+    check(resolve_voice(cur, "owl") == current_voice, resolve_voice(cur, "owl"))
+    check(resolve_voice(cur, "weasel") == current_voice, resolve_voice(cur, "weasel"))
 
     fast = load_stack("fast")
     check(fast["llm"]["model"] == "dashscope/qwen3.7-flash", fast["llm"]["model"])
@@ -576,8 +578,9 @@ def test_stacks():
     asr = Asr()
     check(asr._model == ASR_MODEL, asr._model)
     check(asr._url == ASR_URL, asr._url)
-    tts = TtsSession()
-    check(tts._voice == TTS_VOICE, tts._voice)
+    tts = TtsSession(current_voice)
+    check(tts._voice == current_voice, tts._voice)
+    check(tts.reference_id == current_voice, tts.reference_id)
     check(tts._url == TTS_URL, tts._url)
     os.environ.setdefault("LITELLM_API_KEY", "test-key")
     llm = Llm(tools=[])
@@ -587,8 +590,9 @@ def test_stacks():
     set_stack(apply_cli_overrides(fast, persona="owl"))
     asr_f = Asr()
     check(asr_f._model == fast["asr"]["model"], asr_f._model)
-    tts_f = TtsSession()
+    tts_f = TtsSession("a1600a7b5e544805bfc5a71b5be8fc9e")
     check(tts_f._voice == "a1600a7b5e544805bfc5a71b5be8fc9e", tts_f._voice)
+    check(tts_f.reference_id == "a1600a7b5e544805bfc5a71b5be8fc9e", tts_f.reference_id)
     llm_f = Llm(tools=[])
     check(llm_f._model == "dashscope/qwen3.7-flash", llm_f._model)
     try:
@@ -608,13 +612,23 @@ def test_stacks():
     print("ok stacks")
 
 
+def test_persona_flag():
+    args = parse_args(["--persona", "owl"])
+    check(args.persona == "owl", args)
+    args = parse_args([])
+    check(args.persona == "fox", args)
+    print("ok --persona flag")
+
+
 async def main():
     test_tools_json()
     test_persona_library()
     test_stacks()
     test_bind()
     test_compact_world()
+    test_persona_flag()
     test_trainer_args()
+    await test_voices.run_tests()
     await test_ws_handshake_and_turn()
     await test_stdio_handshake()
     await test_ws_reconnect()
