@@ -14,6 +14,7 @@ The Python controller loads `contracts/tools.json` and `contracts/personas.json`
 v1 includes both transports: stdio (NDJSON, logs on stderr) and websocket (one JSON text frame per object).
 Do not invent new message types for new skills; add a row to `skills.json` and keep using `verb: "cast"`.
 Playable characters are rows in `personas.json`, not new verbs or a select UI.
+v1 default is wait-for-orders: idle until the player commands; no autonomous move/cast or rambling self-talk.
 
 ## How to run
 

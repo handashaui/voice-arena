@@ -119,6 +119,12 @@ def test_persona_library():
     check(skills["dash_cut"]["kind"] == "dash", skills["dash_cut"])
     args = parse_args(["--persona", "owl", "--stub", "--text", "x", "--no-tts", "--fake-llm"])
     check(args.persona == "owl", args.persona)
+    for pid in ("fox", "owl", "weasel"):
+        sys_prompt = Script(pid).system
+        check("没有玩家指令时保持 idle" in sys_prompt, sys_prompt)
+        check("不要自己 move" in sys_prompt and "不要自己 cast" in sys_prompt, sys_prompt)
+        check("既要说话，也要调用工具" not in sys_prompt, sys_prompt)
+        check("不要长篇自言自语" in sys_prompt, sys_prompt)
     print("ok persona library")
 
 

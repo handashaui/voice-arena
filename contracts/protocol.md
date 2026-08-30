@@ -518,7 +518,9 @@ The LLM `cast` tool does not expose `origin`, `aim.entity`, `mp_cost`, `hp_cost`
 Those exist on the wire and in `skills.json`.
 The controller may set them; the v1 tool table does not ask the model for them.
 
-One LLM turn may yield both visible text and one or more tool_calls.
+One LLM turn may yield visible text and zero or more tool_calls.
+v1 default is wait-for-orders: no `action` unless the latest player line is a command.
+Idle/chat turns may be a rare short line, or silence. Do not ramble. Do not move or cast on your own.
 Content deltas stream to TTS.
 Tool calls become `action` messages.
 
