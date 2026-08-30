@@ -8,6 +8,41 @@ Wire spec: `contracts/protocol.md`.
 System `/usr/bin/python3` is 3.9 and cannot run the controller.
 Godot 4.7.2-stable does not need to be on `PATH`.
 
+## Play
+
+One command opens the Godot window and starts the voice controller.
+
+```
+tools/play.sh --stack current
+tools/play.sh --stack fast
+```
+
+The window is the game server (`ws://127.0.0.1:9080`).
+Microphone, VAD, ASR, LLM, and TTS live in the controller, not in Godot.
+Speak after the line `mic open, listening`.
+`tools/play.sh` creates `.venv` if needed, imports `game/.godot` on first open, and will not spawn a second Godot if port 9080 is already this game.
+
+Dry check of the two-process contract (no window, no mic):
+
+```
+tools/play.sh --check
+```
+
+Inject one spoken line without the mic (still needs the game window):
+
+```
+tools/play.sh --stack current -- --text "用火球" --no-tts
+```
+
+`--stack current|fast` loads `configs/stacks/<name>.yaml` (ASR / LLM / TTS / 音色).
+Default stack is `current` (today's Doubao SAUC + qwen3.6-27b + Fish s2.1-pro).
+`fast` is the probed playtest stack (`dashscope/qwen3.7-flash` + v1 音色).
+
+Gateway key (live ASR/LLM/TTS): `ANTHROPIC_AUTH_TOKEN` from `~/.claude/settings.json`, or `LITELLM_API_KEY`.
+Do not copy keys from other projects' `.env` files.
+
+`tools/run_game.sh` and `tools/run.py` stay as internals.
+
 ## Setup
 
 From the repo root:
@@ -20,6 +55,7 @@ Creates `.venv` with Python 3.12 (prefers `uv`) and installs `runtime/pyproject.
 `runtime/uv.lock` is the pinned dep set.
 Set `PYTHON=` if 3.12 is not at `~/.local/bin/python3.12`.
 Set `GODOT=` if the binary is not at `~/.local/opt/godot-4.7.2/Godot.app`.
+`tools/play.sh` runs setup when `.venv` is missing.
 
 ## Tests
 
@@ -29,7 +65,13 @@ Stub bus only. No Godot, no mic, no gateway:
 .venv/bin/python tools/test_controller.py
 ```
 
-## Boot the game
+Arena map load path and `play.sh` two-process contract (Godot optional for the headless boot check):
+
+```
+python3 tools/test_play.py
+```
+
+## Internals
 
 Windowed websocket (`ws://127.0.0.1:9080`):
 
@@ -84,13 +126,6 @@ tools/run_game.sh
 
 `--persona fox` (default) / `owl` / `weasel` selects kit + prompt and the TTS voice in `contracts/voices.json` (`persona_default`; each 精灵 also has a male and female 声优 voice).
 
-One command, named stack (starts the Godot window if port 9080 is free):
-
-```
-tools/play.sh --stack current
-tools/play.sh --stack fast
-```
-
 Stdio spawn (controller starts the game; Godot is resolved the same way as `tools/run_game.sh`):
 
 ```
@@ -104,15 +139,10 @@ Stub bus, no Godot, no mic:
 .venv/bin/python tools/run.py --stack fast --bus ws --persona owl
 ```
 
-`--stack current|fast` loads `configs/stacks/<name>.yaml` (ASR / LLM / TTS / 音色).
-Default stack is `current` (today's Doubao SAUC + qwen3.6-27b + Fish s2.1-pro).
-`fast` is the probed playtest stack (`dashscope/qwen3.7-flash` + v1 音色).
 `--llm-model` and `--voice` override one run.
 `--stub` talks to `tools/stub_bus.py`.
 `--text` injects one spoken command and skips mic / VAD / ASR.
 `--persona fox|owl|weasel` selects the kit and system prompt (default `fox`) and binds it on `hello`.
-Gateway key (live LLM/TTS only): `ANTHROPIC_AUTH_TOKEN` from `~/.claude/settings.json`, or `LITELLM_API_KEY`.
-Do not copy keys from other projects' `.env` files.
 Swap map and probe notes: `docs/techstack.md`.
 Live probe: `.venv/bin/python tools/probe_stack.py --stack fast`.
 

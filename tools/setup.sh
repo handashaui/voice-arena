@@ -55,5 +55,6 @@ else
 fi
 
 echo "venv ready: $ROOT/.venv"
+echo "play:       tools/play.sh"
 echo "run tests:  .venv/bin/python tools/test_controller.py"
 echo "how to run: docs/how-to-run.md"

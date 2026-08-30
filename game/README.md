@@ -9,6 +9,9 @@ It does not talk to `runtime/`.
 
 ## Run
 
+Captain play command (window + voice): `tools/play.sh --stack current`.
+This file documents the game process only.
+
 Pin: Godot **4.7.2-stable**.
 Set `GODOT` to the binary, or put it on `PATH`, or install at `~/.local/opt/godot-4.7.2/Godot.app`.
 
@@ -44,8 +47,9 @@ The driver completes hello, reads a 20 Hz `state`, sends `move` / `stop` / `char
 1280x720 arena, top-left origin, +y down, pixels.
 `c1` fire-fox at (200, 360), `e1` ice-wolf at (980, 360).
 Feel numbers (move 320 px/s, fireball 640 px/s, jump cap 120 px): `docs/params.md`.
-Concept-art placeholders come from `docs/design/concept-art/keyed/` (magenta fringe keyed in `chroma_key.gdshader`).
+Arena floor loads `docs/design/concept-art/keyed/pixel-arena.jpg` (fallbacks: `pixel-battlefield.png` / `.jpg`).
 Walk/idle cycles load as `pixel-fox-walk-00.png` / `pixel-wolf-walk-00.png` (see `docs/design/locomotion.md`).
 Locomotion presentation is `locomotion.gd` (shadow, gait bob, clip swap). Headless: `tools/test_locomotion.sh`.
 `--loco-demo` walks both creatures for a few seconds then quits (captain-facing recording).
+Creature placeholders come from the same keyed dir (magenta fringe keyed in `chroma_key.gdshader`).
 Production pixel textures are a later pass.

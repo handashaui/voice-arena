@@ -9,5 +9,6 @@ Opponent trainer: `tools/run_opponent.sh` (binds `e1` on the same websocket as t
 Combat/feel numbers: `docs/params.md`.
 ASR / LLM / TTS / 音色 swap map: `docs/techstack.md`.
 Named stacks: `configs/stacks/` (`tools/play.sh --stack current|fast`).
+Play locally with `tools/play.sh --stack current` (Godot window + voice controller).
 The game layer and the Python control/voice layer implement against `contracts/` independently and in parallel.
 Do not treat either side as the owner of the wire format.

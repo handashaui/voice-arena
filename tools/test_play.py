@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Play-path regressions: arena map load + two-process play.sh contract.
+
+Stdlib only. No mic, no gateway. Godot is optional for the headless boot check.
+"""
+
+from __future__ import annotations
+
+import os
+import select
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+KEYED = ROOT / "docs" / "design" / "concept-art" / "keyed"
+WORLD = ROOT / "game" / "world.gd"
+PLAY = ROOT / "tools" / "play.sh"
+
+
+def check(cond, msg):
+    if not cond:
+        raise AssertionError(msg)
+
+
+def test_map_files():
+    for name in ("pixel-battlefield.png", "pixel-arena.jpg", "pixel-battlefield.jpg"):
+        p = KEYED / name
+        check(p.is_file() and p.stat().st_size > 1000, f"missing arena art {p}")
+    print("ok arena art files")
+
+
+def test_world_loads_map():
+    src = WORLD.read_text(encoding="utf-8")
+    check("func _build_arena" in src, "_build_arena missing")
+    check("func _load_arena_map" in src, "_load_arena_map missing")
+    check("pixel-battlefield.png" in src, "pixel-battlefield.png not in world.gd")
+    check("pixel-arena.jpg" in src, "pixel-arena.jpg not in world.gd")
+    check('spr.name = "ArenaMap"' in src or 'name = "ArenaMap"' in src, "ArenaMap node missing")
+    check("ImageTexture.create_from_image" in src, "ImageTexture path missing")
+    # Map path must be a texture, not ColorRect-only.
+    load_fn = src.split("func _load_arena_map", 1)[1].split("func ", 1)[0]
+    check("ColorRect" not in load_fn, "arena map loader should not be ColorRect")
+    check("pixel-battlefield.png" in load_fn and "pixel-arena.jpg" in load_fn, load_fn)
+    print("ok world.gd arena map load path")
+
+
+def test_play_help():
+    out = subprocess.check_output([str(PLAY), "--help"], text=True)
+    check("two processes" in out or "Two-process" in out or "two-process" in out.lower() or "1." in out, out)
+    check("run_game.sh" in out, "help should name run_game.sh")
+    check("run.py" in out, "help should name run.py")
+    check("ws://127.0.0.1:9080" in out, out)
+    check("mic" in out.lower(), "help should mention mic")
+    print("ok play.sh --help")
+
+
+def test_play_check():
+    proc = subprocess.run([str(PLAY), "--check"], text=True, capture_output=True)
+    out = proc.stdout + proc.stderr
+    check("two-process contract" in out, out)
+    check("tools/run_game.sh" in out, out)
+    check("tools/run.py --bus ws" in out, out)
+    check("_load_arena_map" in out, out)
+    check(proc.returncode == 0, f"play.sh --check failed:\n{out}")
+    print("ok play.sh --check")
+
+
+def find_godot() -> str | None:
+    env = os.environ.get("GODOT")
+    if env and os.access(env, os.X_OK):
+        return env
+    home = Path.home()
+    candidates = [
+        shutil.which("godot"),
+        str(home / ".local/opt/godot-4.7.2/Godot.app/Contents/MacOS/Godot"),
+        str(home / ".local/opt/godot-4.7.2/Godot"),
+        "/Applications/Godot.app/Contents/MacOS/Godot",
+        "/opt/homebrew/bin/godot",
+        "/usr/local/bin/godot",
+    ]
+    for p in candidates:
+        if p and os.access(p, os.X_OK):
+            return p
+    return None
+
+
+def ensure_class_cache(godot: str) -> None:
+    cache = ROOT / "game" / ".godot" / "global_script_class_cache.cfg"
+    if cache.is_file():
+        return
+    subprocess.check_call(
+        [godot, "--headless", "--path", str(ROOT / "game"), "--import"],
+        cwd=str(ROOT),
+    )
+
+
+def test_headless_arena_map():
+    godot = find_godot()
+    if not godot:
+        print("skip headless arena map (no godot)")
+        return
+    ensure_class_cache(godot)
+    proc = subprocess.Popen(
+        [str(ROOT / "tools" / "run_game.sh"), "--headless", "--bus=stdio"],
+        cwd=str(ROOT),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    )
+    err_acc = ""
+    try:
+        fd = proc.stderr.fileno()
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < 15:
+            if proc.poll() is not None:
+                leftover = proc.stderr.read() or b""
+                err_acc += leftover.decode("utf-8", "replace")
+                break
+            r, _, _ = select.select([fd], [], [], 0.2)
+            if not r:
+                continue
+            chunk = os.read(fd, 8192)
+            if not chunk:
+                continue
+            err_acc += chunk.decode("utf-8", "replace")
+            if "va-bus: arena map " in err_acc:
+                break
+        check(
+            "va-bus: arena map " in err_acc,
+            "headless boot did not load arena map texture:\n" + err_acc[-2000:],
+        )
+        check(
+            "pixel-arena.jpg" in err_acc or "pixel-battlefield" in err_acc,
+            "arena map path missing from log:\n" + err_acc[-2000:],
+        )
+        print("ok headless arena map")
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=2)
+
+
+def main():
+    if not os.access(PLAY, os.X_OK):
+        PLAY.chmod(PLAY.stat().st_mode | 0o111)
+    test_map_files()
+    test_world_loads_map()
+    test_play_help()
+    test_play_check()
+    test_headless_arena_map()
+    print("all play tests passed")
+
+
+if __name__ == "__main__":
+    main()

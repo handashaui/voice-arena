@@ -20,7 +20,10 @@ v1 default is wait-for-orders: idle until the player commands; no autonomous mov
 
 ## How to run
 
-Captain commands live in `docs/how-to-run.md`.
+Captain play command is `tools/play.sh` (Godot window + voice controller).
+The Godot window has no mic; speech lives in `.venv` `tools/run.py --bus ws`.
+Details: `docs/how-to-run.md`.
+`tools/run_game.sh` / `tools/run.py` are internals.
 `tools/setup.sh` creates the Python 3.12 `.venv` (system `/usr/bin/python3` is 3.9).
 Do not default `HTTP_PROXY` to `proxy.telos-agent.com` for PyPI: squid 403s `pypi.org` CONNECT. Direct PyPI works with `UV_HTTP_TIMEOUT=180`.
 
@@ -29,6 +32,7 @@ Do not default `HTTP_PROXY` to `proxy.telos-agent.com` for PyPI: squid 403s `pyp
 Launch: `.venv/bin/python tools/run.py --bus ws` or `--bus stdio`.
 `--stack current|fast` loads `configs/stacks/` (default `current`).
 Captain play: `tools/play.sh --stack current` or `--stack fast`.
+`tools/play.sh --check` dry-checks the two-process contract and arena map load.
 Swap map: `docs/techstack.md`. Live probe: `.venv/bin/python tools/probe_stack.py --stack fast`.
 Each persona has one female and one male voice under `persona_voices` (声优 character-acting, not photoreal).
 Stdio spawn uses `tools/run_game.sh`, so Godot 4.7.2 need not be on `PATH`.
@@ -47,7 +51,7 @@ Prompt: `runtime/trainer_prompt.md`. Battle JSONL: `data/battles/*.jsonl`, schem
 ## Game (Godot)
 
 Pin **Godot 4.7.2-stable** (standard GDScript build, not .NET).
-Project lives in `game/`. Launch with `tools/run_game.sh` (`--bus=stdio` or `--bus=ws`).
+Project lives in `game/`. Launch (internal) with `tools/run_game.sh` (`--bus=stdio` or `--bus=ws`).
 Hand-drive the bus without the voice lane: `python3 tools/bus_drive.py stdio` or `python3 tools/bus_drive.py ws --spawn`.
 The game reads `contracts/skills.json` from the repo root at runtime.
 Creature presentation (walk cycle, idle breath, contact shadow) is `game/locomotion.gd`; it does not change va-bus. Headless clip test: `tools/test_locomotion.sh`.
