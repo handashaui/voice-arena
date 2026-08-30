@@ -50,6 +50,7 @@ Same fire-fox drawn four ways so the pick was about drawing language, not charac
 
 ## Still needed for production
 
-- 移动, 休息, 硬直 states, plus 4- or 8-direction walk frames.
+- v1 walk/idle cycles and contact shadow: `docs/design/locomotion.md`.
+- 休息 / 硬直 dedicated frames, plus 8-direction sheets.
 - A single locked pixel grid (concept gens are "pixel-look", not one clean sheet).
 - Clean PNG alpha, no magenta fringe.

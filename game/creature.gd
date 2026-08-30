@@ -62,7 +62,9 @@ var _arena := Vector2(1280.0, 720.0)
 var _radius := BODY_RADIUS
 var _textures := {}
 
-var _sprite: Sprite2D
+const LocomotionScript := preload("res://locomotion.gd")
+
+var _loco: Node
 var _hp_fill: ColorRect
 var _mp_fill: ColorRect
 var _bubble: Label
@@ -89,12 +91,13 @@ func setup(p_id: String, p_team: int, p_pos: Vector2, p_facing: Vector2, p_tex: 
 
 
 func _ready() -> void:
-	_sprite = Sprite2D.new()
-	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	if _chroma:
-		_sprite.material = _chroma
-	add_child(_sprite)
-	_apply_texture("idle")
+	z_as_relative = false
+	_loco = LocomotionScript.new()
+	if _loco.has_method("configure"):
+		_loco.configure(_chroma, native_faces_right, BODY_PX)
+	if _loco.has_method("set_clips"):
+		_loco.set_clips(_textures)
+	add_child(_loco)
 
 	var cs := CollisionShape2D.new()
 	var circle := CircleShape2D.new()
@@ -280,6 +283,7 @@ func _physics_process(delta: float) -> void:
 				charge = 0.0
 	_apply_impulse(delta)
 	_clamp_arena()
+	z_index = int(position.y)
 	_refresh_visuals()
 
 
@@ -357,6 +361,7 @@ func apply_move_point(pt: Vector2, speed: float) -> void:
 	_move_dir = false
 	if cstate != "casting" and cstate != "stunned" and cstate != "dead":
 		cstate = "moving"
+	_refresh_visuals()
 
 
 func apply_move_dir(d: Vector2, speed: float) -> void:
@@ -367,12 +372,14 @@ func apply_move_dir(d: Vector2, speed: float) -> void:
 	_move_point = false
 	if cstate != "casting" and cstate != "stunned" and cstate != "dead":
 		cstate = "moving"
+	_refresh_visuals()
 
 
 func apply_stop() -> void:
 	_clear_move()
 	if cstate == "moving":
 		cstate = "idle"
+	_refresh_visuals()
 
 
 func apply_charge(on: bool) -> void:
@@ -383,6 +390,7 @@ func apply_charge(on: bool) -> void:
 	else:
 		cstate = "idle"
 		_charge_idle = 0.0
+	_refresh_visuals()
 
 
 func apply_rest(on: bool) -> void:
@@ -392,6 +400,7 @@ func apply_rest(on: bool) -> void:
 		cstate = "resting"
 	else:
 		cstate = "idle"
+	_refresh_visuals()
 
 
 func begin_cast(secs: float = CAST_SECS) -> void:
@@ -399,6 +408,7 @@ func begin_cast(secs: float = CAST_SECS) -> void:
 	cstate = "casting"
 	if _cast_left <= 0.0:
 		cstate = "moving" if _has_move() else "idle"
+	_refresh_visuals()
 
 
 func consume_charge() -> float:
@@ -524,30 +534,30 @@ func _clamp_point(pt: Vector2) -> Vector2:
 	return Vector2(clampf(pt.x, m, _arena.x - m), clampf(pt.y, m, _arena.y - m))
 
 
-func _apply_texture(key: String) -> void:
-	if _sprite == null:
-		return
-	var tex: Texture2D = _textures.get(key, _textures.get("idle", null))
-	if tex == null:
-		return
-	_sprite.texture = tex
-	var h := float(tex.get_height())
-	if h > 0.0:
-		var s := BODY_PX / h
-		_sprite.scale = Vector2(s, s)
+func locomotion_clip() -> String:
+	if is_instance_valid(_loco) and _loco.has_method("current_clip"):
+		return str(_loco.current_clip())
+	return ""
+
+
+func locomotion_has_shadow() -> bool:
+	return is_instance_valid(_loco) and _loco.has_method("has_visible_shadow") and bool(_loco.has_visible_shadow())
+
+
+func locomotion_frame() -> int:
+	if is_instance_valid(_loco) and _loco.has_method("current_frame"):
+		return int(_loco.current_frame())
+	return -1
+
+
+func tick_locomotion(delta: float, vel: Vector2, state: String, face: Vector2) -> void:
+	if is_instance_valid(_loco) and _loco.has_method("tick"):
+		_loco.tick(delta, vel, state, face)
 
 
 func _refresh_visuals() -> void:
-	var key := "idle"
-	match cstate:
-		"charging":
-			key = "charging"
-		"casting":
-			key = "casting"
-		"dead":
-			key = "dead"
-	_apply_texture(key)
-	_sprite.flip_h = (facing.x < 0.0) == native_faces_right
+	if is_instance_valid(_loco) and _loco.has_method("tick"):
+		_loco.tick(get_physics_process_delta_time(), velocity, cstate, facing)
 	var hp_ratio := 0.0 if hp_max <= 0.0 else clampf(hp / hp_max, 0.0, 1.0)
 	var mp_ratio := 0.0 if mp_max <= 0.0 else clampf(mp / mp_max, 0.0, 1.0)
 	if _hp_fill:

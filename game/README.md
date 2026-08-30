@@ -45,4 +45,7 @@ The driver completes hello, reads a 20 Hz `state`, sends `move` / `stop` / `char
 `c1` fire-fox at (200, 360), `e1` ice-wolf at (980, 360).
 Feel numbers (move 320 px/s, fireball 640 px/s, jump cap 120 px): `docs/params.md`.
 Concept-art placeholders come from `docs/design/concept-art/keyed/` (magenta fringe keyed in `chroma_key.gdshader`).
+Walk/idle cycles load as `pixel-fox-walk-00.png` / `pixel-wolf-walk-00.png` (see `docs/design/locomotion.md`).
+Locomotion presentation is `locomotion.gd` (shadow, gait bob, clip swap). Headless: `tools/test_locomotion.sh`.
+`--loco-demo` walks both creatures for a few seconds then quits (captain-facing recording).
 Production pixel textures are a later pass.
