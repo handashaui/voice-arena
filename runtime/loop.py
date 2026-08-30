@@ -431,7 +431,6 @@ async def run(args):
                         in_speech = True
                         epoch += 1
                         log_fn("speech_start")
-                        drop_plan("new player order")
                         if reply_task and not reply_task.done():
                             reply_task.cancel()
                         mic.stop_playing()

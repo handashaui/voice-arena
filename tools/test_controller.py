@@ -1388,6 +1388,58 @@ async def test_plan_when_fires_without_second_llm():
         await stub.wait()
 
 
+async def test_plan_when_survives_later_epoch():
+    port = free_port()
+    stub = await asyncio.create_subprocess_exec(
+        sys.executable,
+        str(ROOT / "tools" / "stub_bus.py"),
+        "--ws",
+        "--port",
+        str(port),
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    bus = Bus("ws", url=f"ws://127.0.0.1:{port}", actor="c1")
+    plan = PendingPlan()
+    llm = _PlanWhenLlm()
+    epoch = {"n": 3}
+
+    def epoch_get():
+        return epoch["n"]
+
+    async def on_world_event(payload):
+        return await fire_world_event(
+            bus, plan, payload, epoch_get(), default_skill="fireball"
+        )
+
+    bus.on_world_event = on_world_event
+    try:
+        await bus.start()
+        await play_turn(
+            bus, llm.stream([]), 3, epoch_get, None, False, lambda m: None, plan=plan
+        )
+        check(llm.calls == 1, llm.calls)
+        check(plan.slot and plan.slot["event"] == "boss_charges", plan.slot)
+        check(plan.slot["epoch"] == 3, plan.slot)
+
+        epoch["n"] = 4
+        bus._dispatch(_world_event("boss_charges"))
+        await asyncio.sleep(0.15)
+        check(plan.slot is None, "matching event spends the slot after epoch bump")
+        check(llm.calls == 1, f"second LLM call on trigger: {llm.calls}")
+        moves = [
+            m
+            for m in bus.sent
+            if m.get("type") == "action" and m["payload"].get("verb") == "move"
+        ]
+        check(len(moves) == 1, moves)
+        check(moves[0]["payload"].get("dy") == -1.0, moves[0])
+        print("ok plan_when fires after later epoch bump")
+    finally:
+        await bus.close()
+        stub.kill()
+        await stub.wait()
+
+
 async def test_plan_when_replaced_by_new_player_order():
     port = free_port()
     stub = await asyncio.create_subprocess_exec(
@@ -1471,6 +1523,7 @@ async def main():
     await test_stdio_reconnect()
     await test_stale_epoch_drops_send()
     await test_plan_when_fires_without_second_llm()
+    await test_plan_when_survives_later_epoch()
     await test_plan_when_replaced_by_new_player_order()
     await test_trainer_e1_tick_jsonl()
     await test_trainer_cli_once_stub()

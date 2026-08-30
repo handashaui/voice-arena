@@ -840,7 +840,8 @@ Controller mapping from a tool_call to a wire `action`:
     Optional `kind` also has to match `payload.kind`.
     `actions[]` are ordinary tool calls (`move`, `interact`, `cast`, …) stored in **one** pending-plan slot.
     When a `world_event` arrives whose `payload.event` matches, the controller binds those stored actions and sends them immediately. No extra LLM turn.
-    One slot. A new `plan_when` replaces it. A new player order (new speech turn / `--text` turn) clears it.
+    One slot. A new `plan_when` replaces it. A new player order (`reply()` / `--text` turn) clears it.
+    A later `speech_start` epoch bump does not drop the slot; matching `world_event` still fires.
     If the event never arrives, the slot stays until one of those two replacements. There is no timer.
 
 The runtime advertises only the bound persona's skill ids on the `cast` tool.

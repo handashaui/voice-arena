@@ -120,13 +120,15 @@ class PendingPlan:
         """A new player utterance cancels a still-waiting plan."""
         return self.clear()
 
-    def take_if_match(self, payload, current_epoch: int | None = None) -> dict | None:
-        """If this world_event matches, take the slot (one-shot) and return it."""
+    def take_if_match(self, payload) -> dict | None:
+        """If this world_event matches, take the slot (one-shot) and return it.
+
+        Do not compare `slot.epoch` to the live loop epoch. `speech_start`
+        bumps epoch; an empty utterance never reaches `reply()`, so a later
+        matching event must still fire.
+        """
         slot = self.slot
         if not slot or not isinstance(payload, dict):
-            return None
-        if current_epoch is not None and slot.get("epoch") != current_epoch:
-            self.slot = None
             return None
         event = payload.get("event")
         if event != slot.get("event"):
@@ -148,7 +150,7 @@ async def fire_world_event(
     allowed_skills=None,
 ) -> list[dict]:
     """Bind stored actions and send them. Empty if the event does not match."""
-    slot = plan.take_if_match(payload, current_epoch=epoch)
+    slot = plan.take_if_match(payload)
     if not slot:
         return []
     sent: list[dict] = []
