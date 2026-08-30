@@ -1,7 +1,7 @@
 # va-bus v1
 
 Protocol name: **va-bus**.
-Version: **1**.
+Version: **1** (integer).
 Codec: UTF-8 JSON.
 
 This file is the human-readable wire spec.
@@ -11,6 +11,13 @@ This file is the human-readable wire spec.
 The four files must stay mutually consistent.
 New skills are rows in `skills.json`, never new message types or verbs.
 New playable characters are rows in `personas.json`. The controller selects one with `--persona` and sends that id on `hello`.
+Object use is one `interact` tool/verb, never a family of `drink` / `smash` / `look` / `comfort`.
+
+Envelope `v` stays integer `1`.
+Receivers still reject any other `v`.
+The additive surface on that same integer is documented as **v1.1**: `state.payload.objects[]`, `type: "world_event"`, and `interact`.
+Unknown fields stay ignored, so a receiver that does not yet read these still accepts the rest of the envelope.
+Do not bump `v` for this surface.
 
 Feel numbers (move bands, jump cap, fireball speed, charge/rest) live in `docs/params.md`.
 When a documented default in this file disagrees with `docs/params.md` on a combat value, patch this file.
@@ -102,6 +109,7 @@ Controller→game messages may omit `tick`.
 | `action` | controller → game | one verb |
 | `ack` | game → controller | accept/reject of one action |
 | `speech` | controller → game | creature line (text only) |
+| `world_event` | game → controller | object / sense / boss cue (v1.1) |
 | `error` | either | fatal/protocol error (not an action reject) |
 | `ping` | either | keepalive |
 | `pong` | other | echo `id` |
@@ -157,7 +165,7 @@ Rules:
 - `hello_ok` echoes `persona` and may include `personas` (id list the game loaded).
 - Unknown `persona` id → `error` with `code: "unknown_persona"`. The game does not bind.
 - Until `hello_ok`, the game ignores `action` / `speech`.
-- After bind, the game starts sending `state`.
+- After bind, the game starts sending `state`. v1.1 may also send `world_event`.
 - Reconnect: a new `hello` with the same `actor` steals the bind. The old socket is closed. World is not reset. A different `persona` on reconnect rebinds the kit and refills hp/mp to the new maxima.
 
 ## World-state report (`type: "state"`)
@@ -242,7 +250,8 @@ Game → controller, 20 Hz, full snapshot.
         "state": "idle",
         "size": [1280.0, 16.0]
       }
-    ]
+    ],
+    "objects": []
   }
 }
 ```
@@ -309,6 +318,244 @@ Obstacle `state` is `idle`.
 | --- | --- | --- |
 | `size` | `[w,h]` | Axis-aligned box |
 
+### Arena objects (`payload.objects`, v1.1)
+
+Arena props, not creatures, projectiles, or obstacles.
+Those stay in `entities`.
+`objects` is in every `state` snapshot.
+An arena with no props still sends `"objects": []`.
+A v1 receiver that ignores unknown fields still works.
+
+Do not put smashable cover, water, drop triggers, or hidden items in `entities`.
+
+| Field | Type | Always | Meaning |
+| --- | --- | --- | --- |
+| `id` | string | yes | Opaque id. Stable for the object's lifetime. |
+| `kind` | string | yes | `water` \| `trigger` \| `hidden` |
+| `pos` | `[x,y]` float | yes | Center, pixels, top-left origin |
+| `radius` | float | no | Interaction / hit radius, px. Game spawn uses this. |
+| `state` | string | no | Object-local. Not the creature `state` enum. |
+| `visible` | bool | no | Whether the prop is shown. Omitted defaults to `true`. Full snapshots may still include `visible: false` rows. |
+
+`kind` values:
+
+| `kind` | Meaning |
+| --- | --- |
+| `water` | Puddle / pool. Interact to drink or wet something. |
+| `trigger` | Volume or smashable prop. Interact or overlap can smash / fire it. |
+| `hidden` | Concealed pickup. Stays on the wire when `visible` is false. |
+
+Object `state` is a short string the game sets.
+Conventional values: `idle`, `intact`, `smashed`, `hidden`, `revealed`, `wet`, `triggered`.
+Unknown `state` strings are ignored, not an `error`.
+
+The controller must treat object ids as opaque strings.
+v1 1v1 sends `objects: []`.
+The magma-cave ids below are **schema example rows**, not a live spawn in this version.
+
+```json
+"objects": [
+  {
+    "id": "cover-1",
+    "kind": "trigger",
+    "pos": [480.0, 420.0],
+    "radius": 32.0,
+    "state": "intact",
+    "visible": true
+  },
+  {
+    "id": "water-1",
+    "kind": "water",
+    "pos": [360.0, 540.0],
+    "radius": 48.0,
+    "state": "idle",
+    "visible": true
+  },
+  {
+    "id": "stalactite-1",
+    "kind": "trigger",
+    "pos": [880.0, 96.0],
+    "radius": 40.0,
+    "state": "idle",
+    "visible": true
+  },
+  {
+    "id": "hidden-1",
+    "kind": "hidden",
+    "pos": [480.0, 420.0],
+    "radius": 12.0,
+    "state": "hidden",
+    "visible": false
+  }
+]
+```
+
+Captain ids for that later cave: smashable cover (`cover-1`), one water puddle (`water-1`), one stalactite drop trigger (`stalactite-1`), one hidden item (`hidden-1`).
+`cover-1` is `kind: "trigger"` (interact smashes it).
+`stalactite-1` is also `kind: "trigger"` (overlap / world cue drops it).
+Distinguish them by `id`, not by a new `kind`.
+
+## World events (`type: "world_event"`, v1.1)
+
+Game → controller.
+On change, not 20 Hz.
+Not a skill verb.
+Not mixed into `state` or `speech`.
+The controller does not ack.
+Unknown payload fields stay ignored.
+
+Use this so a later pending-plan slot can fire without parsing chat.
+
+```json
+{
+  "v": 1,
+  "type": "world_event",
+  "id": "g-000901",
+  "tick": 2400,
+  "t_ms": 1756560004000,
+  "payload": {
+    "kind": "object_changed",
+    "event": "smashed",
+    "object": "cover-1",
+    "pos": [480.0, 420.0]
+  }
+}
+```
+
+Shared payload fields:
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `kind` | string | yes | `object_changed` \| `creature_sense` |
+| `event` | string | yes | Stable token a later pending-plan slot matches. See tables. |
+| `object` | string | `object_changed` | `objects[]` id |
+| `actor` | string | `creature_sense` | Who sensed, or the creature the cue is about |
+| `source` | string | no | Who/what emitted the cue |
+| `pos` | `[x,y]` | no | Where it happened |
+
+### `kind: "object_changed"`
+
+`object` is required.
+`event` is what changed:
+
+| `event` | Meaning |
+| --- | --- |
+| `smashed` | Smashable cover / prop broke |
+| `revealed` | Hidden item became visible |
+| `wet` | Water applied (puddle used, or something is now wet) |
+| `triggered` | Trigger fired (stalactite drop zone, etc.) |
+
+```json
+{
+  "kind": "object_changed",
+  "event": "revealed",
+  "object": "hidden-1",
+  "pos": [480.0, 420.0]
+}
+```
+
+```json
+{
+  "kind": "object_changed",
+  "event": "wet",
+  "object": "water-1"
+}
+```
+
+```json
+{
+  "kind": "object_changed",
+  "event": "triggered",
+  "object": "stalactite-1",
+  "pos": [880.0, 96.0]
+}
+```
+
+### `kind: "creature_sense"`
+
+`actor` is required.
+`event` is what was sensed, or a boss cue token.
+
+Sense tokens:
+
+| `event` | Meaning |
+| --- | --- |
+| `growl` | Opening / off-screen growl |
+| `hidden` | Cue that something hidden is nearby |
+| `fear` | Fear-adjacent cue (fire-fear and similar) |
+
+Boss cue tokens (data only; this spec does not implement a boss).
+A later pending-plan slot matches `payload.event` (or `payload.kind` plus `payload.event`) without reading `speech`.
+
+| `event` | Meaning |
+| --- | --- |
+| `boss_charges` | Boss started a charge |
+| `boss_under_stalactite` | Boss is under the drop trigger |
+| `boss_stunned` | Boss entered stunned |
+
+```json
+{
+  "v": 1,
+  "type": "world_event",
+  "id": "g-000902",
+  "tick": 2412,
+  "t_ms": 1756560004020,
+  "payload": {
+    "kind": "creature_sense",
+    "event": "growl",
+    "actor": "c1",
+    "source": "e1"
+  }
+}
+```
+
+```json
+{
+  "kind": "creature_sense",
+  "event": "fear",
+  "actor": "c1",
+  "source": "p-42"
+}
+```
+
+```json
+{
+  "kind": "creature_sense",
+  "event": "hidden",
+  "actor": "c1",
+  "object": "hidden-1"
+}
+```
+
+```json
+{
+  "kind": "creature_sense",
+  "event": "boss_charges",
+  "actor": "e1"
+}
+```
+
+```json
+{
+  "kind": "creature_sense",
+  "event": "boss_under_stalactite",
+  "actor": "e1",
+  "object": "stalactite-1",
+  "pos": [880.0, 96.0]
+}
+```
+
+```json
+{
+  "kind": "creature_sense",
+  "event": "boss_stunned",
+  "actor": "e1"
+}
+```
+
+Do not encode these cues as chat for the controller to scrape.
+`speech` stays flavor text.
+
 ## Control actions (`type: "action"`)
 
 Controller → game.
@@ -336,7 +583,7 @@ Shared action fields:
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `verb` | string | yes | One of `move`, `stop`, `charge`, `rest`, `cast` |
+| `verb` | string | yes | One of `move`, `stop`, `charge`, `rest`, `cast`, `interact` |
 | `epoch` | int | yes | Controller generation. Game **echoes** it on ack. Game does **not** drop stale epochs. The controller does. |
 | `actor` | string | no | Defaults to the hello bind |
 
@@ -461,6 +708,46 @@ Numbers: `docs/params.md`.
 Charge bonus (game-side, not on the wire): if the gate passes and `actor.charge > 0`, `damage *= (1 + charge)` and charge resets to 0.
 Full meter is 2× damage.
 
+### Verb: `interact` (v1.1, one object tool)
+
+Use a prop in `objects[]`.
+This is the only object verb.
+Do not add `drink`, `smash`, `look`, or `comfort` as verbs or as extra tools.
+Those words, when useful, ride in `intent`.
+
+```json
+{
+  "verb": "interact",
+  "epoch": 3,
+  "actor": "c1",
+  "target": "cover-1",
+  "intent": "smash"
+}
+```
+
+```json
+{"verb": "interact", "epoch": 3, "target": "water-1", "intent": "drink"}
+```
+
+```json
+{"verb": "interact", "epoch": 3, "target": "hidden-1", "intent": "look"}
+```
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `target` | string | yes | An `objects[]` `id`. Not a creature id. |
+| `intent` | string | no | Generic intent (`smash`, `drink`, `look`, `comfort`, …). The game may ignore unknown intent and use `kind` defaults. |
+
+Missing `target` → `bad_args`.
+Unknown `target` → `unknown_entity`.
+`interact` while `dead` → `dead`.
+`interact` while `stunned` or `resting` → `busy`.
+A v1 game that has not implemented this verb yet rejects it `unknown_verb`.
+That is allowed until the game lane lands `interact`.
+
+`interact` is not a skill.
+Skills stay `cast`.
+
 ## Projectile / skill descriptors
 
 Each `skills.json` row has a `kind`. `cast` stays the only skill verb.
@@ -521,9 +808,12 @@ Feel numbers live in `docs/params.md`.
 This is what the runtime puts in `tools=` and what the voice layer binds to.
 Shape matches UserSimulator's OpenAI `type: "function"` objects (`delta.tool_calls[].function.name` / `.arguments`).
 
-Keep it five verbs, orthogonal.
+Keep the verb table orthogonal.
+Combat stays `move` / `stop` / `charge` / `rest` / `cast`.
+Object use is one more tool: `interact`.
 Do not add `move_to` and `move_dir` as two tools.
 Do not add `fireball` as a tool.
+Do not add `drink` / `smash` / `look` / `comfort` as tools or verbs.
 
 The LLM tool argument names are a thin mapping onto the wire `action` payload.
 They are not a second protocol.
@@ -539,6 +829,7 @@ Controller mapping from a tool_call to a wire `action`:
 7. Missing aim → actor `facing` (wire `aim: {dx, dy}` from current facing).
 8. Allocate `id`, stamp `epoch`.
 9. If the controller knows the kit, a `cast` whose `skill` is not in that list is dropped before send.
+10. LLM `interact.target` → wire `target`. LLM `interact.intent` → wire `intent` when provided. Missing `target` is dropped before send.
 
 The runtime advertises only the bound persona's skill ids on the `cast` tool.
 Do not add one LLM tool per skill.
@@ -634,10 +925,10 @@ Reject:
 | `code` | When |
 | --- | --- |
 | `bad_args` | Missing aim, both point and direction, non-finite number |
-| `unknown_verb` | `verb` not in the five |
+| `unknown_verb` | `verb` not in `move` / `stop` / `charge` / `rest` / `cast` / `interact` |
 | `unknown_skill` | `skill` not in catalog |
 | `not_learned` | `skill` is in the catalog but not in the bound persona's kit |
-| `unknown_entity` | `aim.entity` or `actor` not in world |
+| `unknown_entity` | `aim.entity`, `actor`, or `interact.target` not in world |
 | `insufficient_mp` | mp < `mp_cost` |
 | `insufficient_hp` | hp < `hp_cost` |
 | `insufficient_charge` | `actor.charge` < catalog `min_charge` |
@@ -666,9 +957,9 @@ The controller does **not** block the LLM/TTS loop on ack.
     "msg": "actor already bound"
   }
 }
+```
 
 `unknown_persona` is an `error` on `hello`, not an `ack`.
-```
 
 After a protocol `error` with `code: "bad_version"` the sender must stop.
 
@@ -708,15 +999,21 @@ A game implementation is conformant if it:
 
 1. Ticks at 60 Hz regardless of bus state.
 2. Emits `state` at 20 Hz after `hello_ok`.
-3. Accepts the five verbs and catalog `kind` rows (`projectile`, `melee`, `dash`).
+   Every `state` payload includes `objects` (array; empty when the arena has no props).
+3. Accepts `move`, `stop`, `charge`, `rest`, `cast`, and catalog `kind` rows (`projectile`, `melee`, `dash`).
+   v1.1 also accepts `interact` (`target` is an `objects[]` id).
+   A v1 game that still rejects `interact` as `unknown_verb` remains a valid v1 receiver.
 4. Acks every action with the same `id`.
 5. Speaks NDJSON on stdio and JSON text frames on WS from the same apply-action / export-state functions.
+6. v1.1: emits `world_event` for object / sense / boss cues instead of stuffing those tokens into `speech`.
 
 A controller implementation is conformant if it:
 
 1. Sends `hello` then waits for `hello_ok` before actions.
-2. Maps the five OpenAI tools onto `action` messages, with `cast` advertising only the bound persona's skill ids.
+2. Maps the OpenAI tools onto `action` messages, with `cast` advertising only the bound persona's skill ids.
+   v1.1 includes `interact` (`name` → `verb`, `target` / `intent` copied through).
 3. Sends `speech` for LLM content on the same bus.
 4. Drops stale-epoch sends.
 5. Reads state without blocking the VAD/ASR loop.
 6. Reconnects the WS path without human input.
+7. Ignores unknown fields and unknown `type` values, including `world_event` until a later plan slot consumes it.

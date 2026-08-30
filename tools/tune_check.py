@@ -183,9 +183,13 @@ def live_checks(bus) -> None:
     ok("hello_ok arena=%sx%s" % (arena.get("w"), arena.get("h")))
 
     st0 = wait_state(bus)
+    objects = st0.get("payload", {}).get("objects")
+    if not isinstance(objects, list):
+        fail("state.payload.objects missing or not a list: %s" % objects)
     c0 = creature(st0)
     x0 = float(c0["pos"][0])
     ok("c1 start pos=%s" % c0["pos"])
+    ok("state objects=%s (empty is fine)" % objects)
 
     denied = act(
         bus,

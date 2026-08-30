@@ -58,11 +58,32 @@ def free_port() -> int:
     return port
 
 
+COMBAT_TOOLS = ["move", "stop", "charge", "rest", "cast"]
+TOOL_NAMES = COMBAT_TOOLS + ["interact"]
+OBJECT_KINDS = ("water", "trigger", "hidden")
+OBJECT_EVENTS = ("smashed", "revealed", "wet", "triggered")
+SENSE_EVENTS = (
+    "growl",
+    "hidden",
+    "fear",
+    "boss_charges",
+    "boss_under_stalactite",
+    "boss_stunned",
+)
+CAVE_OBJECT_IDS = ("cover-1", "water-1", "stalactite-1", "hidden-1")
+
+
 def test_tools_json():
     tools = json.loads((ROOT / "contracts" / "tools.json").read_text(encoding="utf-8"))
     names = [t["function"]["name"] for t in tools]
-    check(names == ["move", "stop", "charge", "rest", "cast"], names)
-    cast = tools[-1]["function"]
+    check(names == TOOL_NAMES, names)
+    for verb in COMBAT_TOOLS:
+        check(verb in names, f"tools.json missing {verb}")
+    check(names.count("interact") == 1, names)
+    for extra in ("drink", "smash", "look", "comfort"):
+        check(extra not in names, f"extra verb {extra}")
+    by_name = {t["function"]["name"]: t["function"] for t in tools}
+    cast = by_name["cast"]
     props = cast["parameters"]["properties"]
     for key in ("skill", "dx", "dy", "tx", "ty", "speed", "damage", "lifetime", "radius", "windup"):
         check(key in props, f"cast params missing {key}")
@@ -79,6 +100,11 @@ def test_tools_json():
         "dart",
     ):
         check(skill in desc, f"cast desc missing {skill}")
+    interact = by_name["interact"]
+    iprops = interact["parameters"]["properties"]
+    check("target" in iprops, iprops)
+    check("intent" in iprops, iprops)
+    check("target" in (interact["parameters"].get("required") or []), interact)
     print("ok tools.json")
 
 
@@ -124,7 +150,7 @@ def test_persona_library():
         check(row["persona"][:8] in script.system or pid in script.system or spec["name"] in script.system, script.system[:80])
         tools = tools_for_persona(pid)
         names = [t["function"]["name"] for t in tools]
-        check(names == ["move", "stop", "charge", "rest", "cast"], names)
+        check(names == TOOL_NAMES, names)
         cast = [t for t in tools if t["function"]["name"] == "cast"][0]["function"]
         desc = cast["description"]
         enum = (cast["parameters"]["properties"].get("skill") or {}).get("enum")
@@ -198,7 +224,13 @@ def test_bind():
     rest = bind_tool_call("rest", {"on": False}, 2, "c1", facing)
     check(rest["on"] is False, "rest off")
 
+    interact = bind_tool_call("interact", {"target": "cover-1", "intent": "smash"}, 2, "c1", facing)
+    check(interact == {"verb": "interact", "epoch": 2, "actor": "c1", "target": "cover-1", "intent": "smash"}, interact)
+    drink = bind_tool_call("interact", {"target": "water-1"}, 2, "c1", facing)
+    check(drink == {"verb": "interact", "epoch": 2, "actor": "c1", "target": "water-1"}, drink)
+    check(bind_tool_call("interact", {}, 2, "c1", facing) is None, "interact without target dropped")
     check(bind_tool_call("hang_up", {}, 1, "c1", facing) is None, "unknown tool dropped")
+    check(bind_tool_call("smash", {"target": "cover-1"}, 2, "c1", facing) is None, "smash is not a verb")
 
     dropped = bind_tool_call(
         "cast",
@@ -241,12 +273,18 @@ def test_compact_world():
             {"id": "e1", "type": "creature", "pos": [980, 360], "vel": [0, 0], "facing": [-1, 0],
              "hp": 100, "hp_max": 100, "mp": 50, "mp_max": 50, "state": "idle", "charge": 0, "cd": {}},
         ],
+        "objects": [
+            {"id": "water-1", "kind": "water", "pos": [360.0, 540.0], "radius": 48.0, "state": "idle", "visible": True},
+            {"id": "hidden-1", "kind": "hidden", "pos": [480.0, 420.0], "state": "hidden", "visible": False},
+        ],
     }
     text = compact_world(state, "c1")
     check("YOU id=c1" in text, text)
     check("hp=80/100" in text and "mp=35/50" in text, text)
     check("enemy id=e1" in text, text)
     check("1280x720" in text, text)
+    check("object id=water-1 kind=water" in text, text)
+    check("hidden-1" not in text, text)
     as_e1 = compact_world(state, "e1")
     check("YOU id=e1" in as_e1, as_e1)
     check("enemy id=c1" in as_e1, as_e1)
@@ -281,6 +319,7 @@ async def test_ws_handshake_and_turn():
         check(hellos and hellos[0]["payload"].get("persona") == "fox", hellos)
         state = await wait_state(bus)
         check(state["arena"]["w"] == 1280, state)
+        check(isinstance(state.get("objects"), list), state)
 
         epoch = {"n": 1}
 
@@ -326,7 +365,8 @@ async def test_stdio_handshake():
         await bus.start()
         check(bus.hello_ok_payload.get("actor") == "c1", bus.hello_ok_payload)
         check(bus.hello_ok_payload.get("persona") == "fox", bus.hello_ok_payload)
-        await wait_state(bus)
+        state = await wait_state(bus)
+        check(isinstance(state.get("objects"), list), state)
         mid = await bus.send_action(bind_tool_call("cast", {"dx": 1, "dy": 0}, 7, "c1", [1, 0]))
         await asyncio.sleep(0.2)
         acks = [m for m in bus.take_inbox() if m.get("type") == "ack" and m.get("id") == mid]
@@ -342,6 +382,14 @@ async def test_stdio_handshake():
         check(len(nacks) == 1, f"nacks {nacks}")
         check(nacks[0]["payload"]["ok"] is False, nacks[0])
         check(nacks[0]["payload"].get("code") == "not_learned", nacks[0])
+        iid = await bus.send_action(
+            bind_tool_call("interact", {"target": "cover-1", "intent": "smash"}, 9, "c1", [1, 0])
+        )
+        await asyncio.sleep(0.2)
+        iacks = [m for m in bus.take_inbox() if m.get("type") == "ack" and m.get("id") == iid]
+        check(len(iacks) == 1, f"interact acks {iacks}")
+        check(iacks[0]["payload"]["ok"] is True, iacks[0])
+        check(iacks[0]["payload"]["verb"] == "interact", iacks[0])
         print("ok stdio handshake + cast ack")
     finally:
         await bus.close()
@@ -846,8 +894,273 @@ def test_persona_flag():
     print("ok --persona flag")
 
 
+def _check_envelope(msg, typ):
+    check(isinstance(msg, dict), msg)
+    check(msg.get("v") == 1, msg)
+    check(type(msg.get("v")) is int, "v must be integer 1, not a string or 1.1")
+    check(msg.get("type") == typ, msg)
+    check(isinstance(msg.get("id"), str) and msg["id"], msg)
+    check(isinstance(msg.get("payload"), dict), msg)
+    check("t_ms" in msg, msg)
+
+
+def _check_arena_object(obj):
+    check(isinstance(obj, dict), obj)
+    check(isinstance(obj.get("id"), str) and obj["id"], obj)
+    check(obj.get("kind") in OBJECT_KINDS, obj)
+    pos = obj.get("pos")
+    check(isinstance(pos, list) and len(pos) == 2, obj)
+    check(all(isinstance(x, (int, float)) for x in pos), obj)
+    if "radius" in obj:
+        check(isinstance(obj["radius"], (int, float)), obj)
+    if "visible" in obj:
+        check(isinstance(obj["visible"], bool), obj)
+    if "state" in obj:
+        check(isinstance(obj["state"], str), obj)
+
+
+def _check_world_event_payload(payload):
+    check(payload.get("kind") in ("object_changed", "creature_sense"), payload)
+    event = payload.get("event")
+    check(isinstance(event, str) and event, payload)
+    if payload["kind"] == "object_changed":
+        check(event in OBJECT_EVENTS, payload)
+        check(isinstance(payload.get("object"), str) and payload["object"], payload)
+    else:
+        check(event in SENSE_EVENTS, payload)
+        check(isinstance(payload.get("actor"), str) and payload["actor"], payload)
+
+
+def test_v11_protocol_samples():
+    proto = (ROOT / "contracts" / "protocol.md").read_text(encoding="utf-8")
+    for needle in (
+        "objects",
+        "world_event",
+        "object_changed",
+        "creature_sense",
+        "interact",
+        "v1.1",
+        "boss_charges",
+        "boss_under_stalactite",
+        "boss_stunned",
+        *CAVE_OBJECT_IDS,
+    ):
+        check(needle in proto, f"protocol.md missing {needle}")
+    check("`v` stays integer `1`" in proto or "integer `1`" in proto, "v bump leaked into spec")
+
+    sample_state = {
+        "v": 1,
+        "type": "state",
+        "id": "g-000840",
+        "tick": 840,
+        "t_ms": 1756560001400,
+        "payload": {
+            "dt": 0.0166667,
+            "arena": {"w": 1280, "h": 720, "origin": "top_left", "y_down": True, "unit": "px"},
+            "entities": [
+                {
+                    "id": "c1",
+                    "type": "creature",
+                    "pos": [200.0, 360.0],
+                    "vel": [0.0, 0.0],
+                    "facing": [1.0, 0.0],
+                    "hp": 80.0,
+                    "hp_max": 100.0,
+                    "mp": 35.0,
+                    "mp_max": 50.0,
+                    "state": "idle",
+                }
+            ],
+            "objects": [
+                {
+                    "id": "cover-1",
+                    "kind": "trigger",
+                    "pos": [480.0, 420.0],
+                    "radius": 32.0,
+                    "state": "intact",
+                    "visible": True,
+                },
+                {
+                    "id": "water-1",
+                    "kind": "water",
+                    "pos": [360.0, 540.0],
+                    "radius": 48.0,
+                    "state": "idle",
+                    "visible": True,
+                },
+                {
+                    "id": "stalactite-1",
+                    "kind": "trigger",
+                    "pos": [880.0, 96.0],
+                    "radius": 40.0,
+                    "state": "idle",
+                    "visible": True,
+                },
+                {
+                    "id": "hidden-1",
+                    "kind": "hidden",
+                    "pos": [480.0, 420.0],
+                    "radius": 12.0,
+                    "state": "hidden",
+                    "visible": False,
+                },
+            ],
+        },
+    }
+    _check_envelope(sample_state, "state")
+    objs = sample_state["payload"]["objects"]
+    check(len(objs) == 4, objs)
+    seen = {o["id"]: o for o in objs}
+    check(set(seen) == set(CAVE_OBJECT_IDS), seen)
+    check(seen["cover-1"]["kind"] == "trigger", seen["cover-1"])
+    check(seen["water-1"]["kind"] == "water", seen["water-1"])
+    check(seen["stalactite-1"]["kind"] == "trigger", seen["stalactite-1"])
+    check(seen["hidden-1"]["kind"] == "hidden", seen["hidden-1"])
+    check(seen["hidden-1"]["visible"] is False, seen["hidden-1"])
+    for o in objs:
+        _check_arena_object(o)
+
+    empty = json.loads(json.dumps(sample_state))
+    empty["payload"]["objects"] = []
+    _check_envelope(empty, "state")
+    check(empty["payload"]["objects"] == [], empty)
+
+    events = [
+        {
+            "v": 1,
+            "type": "world_event",
+            "id": "g-000901",
+            "tick": 2400,
+            "t_ms": 1756560004000,
+            "payload": {
+                "kind": "object_changed",
+                "event": "smashed",
+                "object": "cover-1",
+                "pos": [480.0, 420.0],
+            },
+        },
+        {
+            "v": 1,
+            "type": "world_event",
+            "id": "g-000902",
+            "tick": 2412,
+            "t_ms": 1756560004020,
+            "payload": {
+                "kind": "creature_sense",
+                "event": "growl",
+                "actor": "c1",
+                "source": "e1",
+            },
+        },
+        {
+            "v": 1,
+            "type": "world_event",
+            "id": "g-000903",
+            "tick": 2500,
+            "t_ms": 1756560005000,
+            "payload": {"kind": "object_changed", "event": "revealed", "object": "hidden-1"},
+        },
+        {
+            "v": 1,
+            "type": "world_event",
+            "id": "g-000904",
+            "tick": 2510,
+            "t_ms": 1756560005100,
+            "payload": {"kind": "object_changed", "event": "wet", "object": "water-1"},
+        },
+        {
+            "v": 1,
+            "type": "world_event",
+            "id": "g-000905",
+            "tick": 2520,
+            "t_ms": 1756560005200,
+            "payload": {
+                "kind": "object_changed",
+                "event": "triggered",
+                "object": "stalactite-1",
+            },
+        },
+        {
+            "v": 1,
+            "type": "world_event",
+            "id": "g-000906",
+            "tick": 2600,
+            "t_ms": 1756560006000,
+            "payload": {"kind": "creature_sense", "event": "boss_charges", "actor": "e1"},
+        },
+        {
+            "v": 1,
+            "type": "world_event",
+            "id": "g-000907",
+            "tick": 2610,
+            "t_ms": 1756560006100,
+            "payload": {
+                "kind": "creature_sense",
+                "event": "boss_under_stalactite",
+                "actor": "e1",
+                "object": "stalactite-1",
+            },
+        },
+        {
+            "v": 1,
+            "type": "world_event",
+            "id": "g-000908",
+            "tick": 2620,
+            "t_ms": 1756560006200,
+            "payload": {"kind": "creature_sense", "event": "boss_stunned", "actor": "e1"},
+        },
+        {
+            "v": 1,
+            "type": "world_event",
+            "id": "g-000909",
+            "tick": 2630,
+            "t_ms": 1756560006300,
+            "payload": {"kind": "creature_sense", "event": "fear", "actor": "c1", "source": "p-42"},
+        },
+        {
+            "v": 1,
+            "type": "world_event",
+            "id": "g-000910",
+            "tick": 2640,
+            "t_ms": 1756560006400,
+            "payload": {
+                "kind": "creature_sense",
+                "event": "hidden",
+                "actor": "c1",
+                "object": "hidden-1",
+            },
+        },
+    ]
+    for ev in events:
+        roundtrip = json.loads(json.dumps(ev))
+        _check_envelope(roundtrip, "world_event")
+        _check_world_event_payload(roundtrip["payload"])
+
+    bad_v = dict(events[0])
+    bad_v["v"] = "1.1"
+    try:
+        _check_envelope(bad_v, "world_event")
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("string v=1.1 should not parse as integer 1")
+
+    action = {
+        "v": 1,
+        "type": "action",
+        "id": "c-000014",
+        "t_ms": 1756560002100,
+        "payload": {"verb": "interact", "epoch": 3, "actor": "c1", "target": "cover-1", "intent": "smash"},
+    }
+    _check_envelope(action, "action")
+    check(action["payload"]["verb"] == "interact", action)
+    check(action["payload"]["target"] == "cover-1", action)
+    print("ok v1.1 protocol samples")
+
+
 async def main():
     test_tools_json()
+    test_v11_protocol_samples()
     test_persona_library()
     test_stacks()
     test_bind()
