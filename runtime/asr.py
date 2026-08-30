@@ -11,6 +11,7 @@ from volcengine_audio import (
     VolcengineAsrRequestV3,
 )
 
+# Current-stack ids. Runtime reads get_stack()["asr"]; these stay as the fallback snapshot.
 RATE = 16000
 URL = "wss://litellm.telos-agent.com/doubao/asr/sauc/bigmodel_async"
 MODEL = "volcengine/doubao-asr-sauc-2.0"
@@ -39,7 +40,15 @@ def _definite_text(result: dict) -> str:
 
 
 class Asr:
-    def __init__(self):
+    def __init__(self, stack=None):
+        from stack import get_stack
+
+        cfg = ((stack or get_stack()).get("asr") or {})
+        self._url = cfg.get("url") or URL
+        self._model = cfg.get("model") or MODEL
+        self._rate = int(cfg.get("sample_rate") or RATE)
+        self._language = cfg.get("language") or "zh-CN"
+        self._model_name = cfg.get("model_name") or "bigmodel"
         self._ws = None
         self._seq = 0
         self._reader: asyncio.Task | None = None
@@ -48,10 +57,10 @@ class Asr:
         """建立 ASR WebSocket 并发送初始化请求。"""
         request = VolcengineAsrRequestV3(
             audio=VolcengineAsrRequestV3.Audio(
-                format=STTAudioFormatV3.pcm, rate=RATE, language="zh-CN"
+                format=STTAudioFormatV3.pcm, rate=self._rate, language=self._language
             ),
             request=VolcengineAsrRequestV3.Request(
-                model_name="bigmodel",
+                model_name=self._model_name,
                 enable_itn=True,
                 enable_punc=True,
                 show_utterances=True,
@@ -59,7 +68,7 @@ class Asr:
             ),
         )
         self._ws = await websockets.connect(
-            f"{URL}?model={MODEL}",
+            f"{self._url}?model={self._model}",
             additional_headers={
                 "Authorization": f"Bearer {os.environ['LITELLM_API_KEY']}"
             },

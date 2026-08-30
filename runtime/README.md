@@ -8,14 +8,19 @@ Launch from the repo root:
 
 ```
 python tools/run.py --bus ws
+python tools/run.py --stack fast --bus ws
 python tools/run.py --bus stdio
 python tools/run.py --bus ws --stub --text "冲上去用火球" --no-tts --fake-llm
 python tools/run.py --bus ws --persona owl
+tools/play.sh --stack current
 ```
 
+`--stack current|fast` loads `configs/stacks/<name>.yaml` (default `current`).
 `--stub` talks to `tools/stub_bus.py` instead of Godot.
 `--text` injects one command and skips mic / VAD / ASR.
 `--persona fox|owl|weasel` selects kit + prompt (default `fox`).
+`--llm-model` / `--voice` override one run.
+Swap map: `docs/techstack.md`.
 
 Opponent trainer (silent, commands `e1`, no mic):
 

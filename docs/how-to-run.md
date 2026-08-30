@@ -81,6 +81,13 @@ tools/run_game.sh
 .venv/bin/python tools/run.py --bus ws
 ```
 
+One command, named stack (starts the Godot window if port 9080 is free):
+
+```
+tools/play.sh --stack current
+tools/play.sh --stack fast
+```
+
 Stdio spawn (controller starts the game; Godot is resolved the same way as `tools/run_game.sh`):
 
 ```
@@ -90,21 +97,26 @@ Stdio spawn (controller starts the game; Godot is resolved the same way as `tool
 Stub bus, no Godot, no mic:
 
 ```
-.venv/bin/python tools/run.py --bus ws --stub --text "冲上去用火球" --no-tts --fake-llm
-.venv/bin/python tools/run.py --bus ws --persona owl
+.venv/bin/python tools/run.py --stack current --bus ws --stub --text "冲上去用火球" --no-tts --fake-llm
+.venv/bin/python tools/run.py --stack fast --bus ws --persona owl
 ```
 
+`--stack current|fast` loads `configs/stacks/<name>.yaml` (ASR / LLM / TTS / 音色).
+Default stack is `current` (today's Doubao SAUC + qwen3.6-27b + Fish s2.1-pro).
+`fast` is the probed playtest stack (`dashscope/qwen3.7-flash` + v1 音色).
+`--llm-model` and `--voice` override one run.
 `--stub` talks to `tools/stub_bus.py`.
 `--text` injects one spoken command and skips mic / VAD / ASR.
 `--persona fox|owl|weasel` selects the kit and system prompt (default `fox`) and binds it on `hello`.
 Gateway key (live LLM/TTS only): `ANTHROPIC_AUTH_TOKEN` from `~/.claude/settings.json`, or `LITELLM_API_KEY`.
 Do not copy keys from other projects' `.env` files.
+Swap map and probe notes: `docs/techstack.md`.
+Live probe: `.venv/bin/python tools/probe_stack.py --stack fast`.
 
 ## Opponent trainer
 
 The player controller binds `c1`.
 The AI trainer binds `e1` on the same websocket.
-There is no `tools/play.sh` on this base.
 Start a match with three processes.
 The trainer never spawns Godot.
 
@@ -112,12 +124,12 @@ Windowed:
 
 ```
 tools/run_game.sh
-.venv/bin/python tools/run.py --bus ws
-tools/run_opponent.sh
+tools/play.sh --stack current
+tools/run_opponent.sh --stack current
 ```
 
-If 9080 is already the game, `tools/run_opponent.sh` attaches.
-It does not start a second Godot.
+If 9080 is already the game, `tools/play.sh` and `tools/run_opponent.sh` attach.
+They do not start a second Godot.
 
 Stub, no Godot, no gateway:
 
@@ -125,7 +137,8 @@ Stub, no Godot, no gateway:
 .venv/bin/python tools/run_opponent.py --bus ws --stub --fake-llm --once
 ```
 
-Default opponent model is `dashscope/qwen3.7-flash` with thinking off.
+Default opponent model is stack `trainer_llm.model` (`dashscope/qwen3.7-flash` on both `current` and `fast`).
 Override with `VA_OPPONENT_MODEL` or `--model`.
+`--stack` selects `configs/stacks/<name>.yaml` the same way as the player controller.
 Battle JSONL: `data/battles/*.jsonl` (gitignored).
 Schema: `docs/battles.md`.

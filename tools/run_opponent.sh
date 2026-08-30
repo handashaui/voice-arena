@@ -3,6 +3,7 @@
 # Default: ws://127.0.0.1:9080. Does not spawn Godot.
 # Usage:
 #   tools/run_opponent.sh
+#   tools/run_opponent.sh --stack fast
 #   tools/run_opponent.sh --fake-llm --once
 #   tools/run_opponent.sh --persona owl
 set -euo pipefail

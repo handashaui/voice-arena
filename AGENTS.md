@@ -25,6 +25,9 @@ Do not default `HTTP_PROXY` to `proxy.telos-agent.com` for PyPI: squid 403s `pyp
 ## runtime (Python controller)
 
 Launch: `.venv/bin/python tools/run.py --bus ws` or `--bus stdio`.
+`--stack current|fast` loads `configs/stacks/` (default `current`).
+Captain play: `tools/play.sh --stack current` or `--stack fast`.
+Swap map: `docs/techstack.md`. Live probe: `.venv/bin/python tools/probe_stack.py --stack fast`.
 Stdio spawn uses `tools/run_game.sh`, so Godot 4.7.2 need not be on `PATH`.
 `--stub` talks to `tools/stub_bus.py` instead of Godot.
 Gateway key is `ANTHROPIC_AUTH_TOKEN` from `~/.claude/settings.json` (LiteLLM); do not read other projects' `.env`.
@@ -35,7 +38,7 @@ Contract tests: `.venv/bin/python tools/test_controller.py`.
 Opponent trainer: `runtime/trainer.py` commands `e1` (no mic).
 Launch: `tools/run_opponent.sh` attaches to `ws://127.0.0.1:9080` and does not spawn Godot.
 Do not hello as `c1` from the trainer.
-Default model `dashscope/qwen3.7-flash` (thinking off); override `VA_OPPONENT_MODEL`.
+Default model is stack `trainer_llm.model` (`dashscope/qwen3.7-flash`, thinking off); override `VA_OPPONENT_MODEL` or `--model`.
 Prompt: `runtime/trainer_prompt.md`. Battle JSONL: `data/battles/*.jsonl`, schema `docs/battles.md`.
 
 ## Game (Godot)

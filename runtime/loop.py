@@ -13,6 +13,13 @@ from pathlib import Path
 from bus import ROOT, Bus, bind_tool_call, log
 from llm import FakeLlm, Llm
 from script import DEFAULT_PERSONA, Script, compact_world, persona_ids, tools_for_persona
+from stack import (
+    DEFAULT_STACK,
+    apply_cli_overrides,
+    available_stacks,
+    load_stack,
+    set_stack,
+)
 
 PREROLL_FRAMES = 30
 _FLUSH_CHARS = "。！？!?；;\n"
@@ -74,7 +81,28 @@ def parse_args(argv=None):
         choices=choices,
         help="persona id from contracts/personas.json (default fox)",
     )
-    return p.parse_args(argv)
+    stack_names = ", ".join(available_stacks()) or DEFAULT_STACK
+    p.add_argument(
+        "--stack",
+        default=DEFAULT_STACK,
+        help=f"named stack in configs/stacks/<name>.yaml ({stack_names}; default {DEFAULT_STACK})",
+    )
+    p.add_argument("--llm-model", default=None, help="override stack llm.model for this run")
+    p.add_argument(
+        "--voice",
+        default=None,
+        help="override 音色: fox-female, 噜妹, female/male, or a Fish reference_id",
+    )
+    args = p.parse_args(argv)
+    stack = apply_cli_overrides(
+        load_stack(args.stack),
+        llm_model=args.llm_model,
+        voice=args.voice,
+        persona=args.persona,
+    )
+    set_stack(stack)
+    args.stack_cfg = stack
+    return args
 
 
 def stub_cmd() -> list[str]:
@@ -282,7 +310,8 @@ async def run(args):
         mic = Mic()
         mic.start()
         in_speech = False
-        preroll: deque = deque(maxlen=PREROLL_FRAMES)
+        preroll_n = int(((args.stack_cfg.get("mic") or {}).get("preroll_frames") or PREROLL_FRAMES))
+        preroll: deque = deque(maxlen=preroll_n)
         log_fn("mic open, listening")
 
         async for frame in mic.frames():

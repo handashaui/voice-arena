@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import socket
 import sys
 import tempfile
@@ -14,9 +15,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "runtime"))
 
+from asr import Asr, MODEL as ASR_MODEL, URL as ASR_URL
 from bus import Bus, bind_tool_call
+from llm import FakeLlm, Llm, MODEL as LLM_MODEL, BASE_URL as LLM_BASE
 from loop import parse_args, play_turn
-from llm import FakeLlm
 from script import (
     Script,
     compact_world,
@@ -25,6 +27,7 @@ from script import (
     persona_ids,
     tools_for_persona,
 )
+from stack import apply_cli_overrides, load_stack, resolve_voice, set_stack
 from trainer import (
     LOG_FIELDS,
     BattleLog,
@@ -33,6 +36,7 @@ from trainer import (
     parse_args as parse_trainer_args,
     run as run_trainer,
 )
+from tts import TtsSession, MODEL as TTS_MODEL, URL as TTS_URL, VOICE as TTS_VOICE
 
 
 def check(cond, msg):
@@ -538,9 +542,76 @@ async def test_trainer_cli_once_stub():
         print("ok trainer cli --once stub")
 
 
+def test_stacks():
+    cur = load_stack("current")
+    check(cur["name"] == "current", cur["name"])
+    check(cur["asr"]["model"] == ASR_MODEL, cur["asr"]["model"])
+    check(cur["asr"]["url"] == ASR_URL, cur["asr"]["url"])
+    check(cur["llm"]["model"] == LLM_MODEL, cur["llm"]["model"])
+    check(cur["llm"]["base_url"] == LLM_BASE, cur["llm"]["base_url"])
+    check(cur["llm"]["enable_thinking"] is False, cur["llm"])
+    check(cur["tts"]["model"] == TTS_MODEL, cur["tts"]["model"])
+    check(cur["tts"]["url"] == TTS_URL, cur["tts"]["url"])
+    check(cur["tts"]["voice"] == TTS_VOICE, cur["tts"]["voice"])
+    check(cur["trainer_llm"]["model"] == "dashscope/qwen3.7-flash", cur["trainer_llm"]["model"])
+    check(cur["trainer_llm"]["env"] == "VA_OPPONENT_MODEL", cur["trainer_llm"]["env"])
+    check(resolve_voice(cur, "fox") == TTS_VOICE, resolve_voice(cur, "fox"))
+    check(resolve_voice(cur, "owl") == TTS_VOICE, resolve_voice(cur, "owl"))
+    check(resolve_voice(cur, "weasel") == TTS_VOICE, resolve_voice(cur, "weasel"))
+
+    fast = load_stack("fast")
+    check(fast["llm"]["model"] == "dashscope/qwen3.7-flash", fast["llm"]["model"])
+    check(fast["asr"]["model"] == "volcengine/doubao-asr-sauc-2.0", fast["asr"])
+    check(fast["tts"]["model"] == "fish-audio/s2.1-pro", fast["tts"]["model"])
+    check(resolve_voice(fast, "fox") == "6e11bc618a194622a80f2cd42f565761", resolve_voice(fast, "fox"))
+    check(resolve_voice(fast, "owl") == "a1600a7b5e544805bfc5a71b5be8fc9e", resolve_voice(fast, "owl"))
+    check(resolve_voice(fast, "weasel") == "a4820cddb419424eba5b22a2cbed747a", resolve_voice(fast, "weasel"))
+    check(
+        resolve_voice(fast, "fox", "fox-male") == "1d22153de73c44758463bf4120759c7f",
+        resolve_voice(fast, "fox", "fox-male"),
+    )
+    check(resolve_voice(fast, "fox", "噜妹") == "6e11bc618a194622a80f2cd42f565761", "label lookup")
+
+    set_stack(apply_cli_overrides(cur, persona="fox"))
+    asr = Asr()
+    check(asr._model == ASR_MODEL, asr._model)
+    check(asr._url == ASR_URL, asr._url)
+    tts = TtsSession()
+    check(tts._voice == TTS_VOICE, tts._voice)
+    check(tts._url == TTS_URL, tts._url)
+    os.environ.setdefault("LITELLM_API_KEY", "test-key")
+    llm = Llm(tools=[])
+    check(llm._model == LLM_MODEL, llm._model)
+    check(llm._enable_thinking is False, llm._enable_thinking)
+
+    set_stack(apply_cli_overrides(fast, persona="owl"))
+    asr_f = Asr()
+    check(asr_f._model == fast["asr"]["model"], asr_f._model)
+    tts_f = TtsSession()
+    check(tts_f._voice == "a1600a7b5e544805bfc5a71b5be8fc9e", tts_f._voice)
+    llm_f = Llm(tools=[])
+    check(llm_f._model == "dashscope/qwen3.7-flash", llm_f._model)
+    try:
+        parse_args(["--stack", "nope"])
+        raise AssertionError("unknown --stack should exit")
+    except SystemExit as e:
+        check(e.code == 2, e.code)
+    args = parse_args(["--stack", "current", "--stub", "--text", "x", "--no-tts", "--fake-llm"])
+    check(args.stack == "current", args.stack)
+    check(args.stack_cfg["llm"]["model"] == LLM_MODEL, args.stack_cfg["llm"]["model"])
+    args_fast = parse_args(["--stack", "fast", "--persona", "weasel", "--llm-model", "dashscope/qwen3.7-flash"])
+    check(args_fast.stack_cfg["llm"]["model"] == "dashscope/qwen3.7-flash", args_fast.stack_cfg["llm"])
+    check(args_fast.stack_cfg["tts"]["voice"] == "a4820cddb419424eba5b22a2cbed747a", args_fast.stack_cfg["tts"])
+    targs = parse_trainer_args(["--stack", "fast", "--fake-llm", "--once"])
+    check(targs.stack == "fast", targs.stack)
+    check(targs.stack_cfg["trainer_llm"]["model"] == "dashscope/qwen3.7-flash", targs.stack_cfg["trainer_llm"])
+    print("ok stacks")
+
+
 async def main():
     test_tools_json()
     test_persona_library()
+    test_stacks()
     test_bind()
     test_compact_world()
     test_trainer_args()
