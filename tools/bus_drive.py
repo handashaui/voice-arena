@@ -300,7 +300,7 @@ def run_script(bus) -> None:
     pents = [e for e in proj["payload"]["entities"] if e.get("kind") == "fireball"]
     vel = pents[0].get("vel") or [0, 0]
     speed = (float(vel[0]) ** 2 + float(vel[1]) ** 2) ** 0.5
-    assert abs(speed - 960.0) < 1.0, "fireball speed %s want 960" % speed
+    assert abs(speed - 640.0) < 1.0, "fireball speed %s want 640" % speed
     print("projectile %s pos=%s ttl=%s speed=%s" % (pents[0]["id"], pents[0]["pos"], pents[0].get("ttl"), speed))
 
     a = act("cast", 6, {"skill": "iron_claw", "aim": {"dx": 1.0, "dy": 0.0}})

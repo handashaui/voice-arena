@@ -9,9 +9,8 @@ Creature constants live in `game/creature.gd`.
 Arena / clamp / projectile omitted-field defaults live in `game/world.gd`.
 If this file and the code disagree, this file is wrong or the code is wrong; fix them together.
 
-`va-persona-lib-1` has **not** landed on this base.
-Fox / owl / weasel rows and the extra skills are **placeholders** so the document already has the final structure.
-Do not copy placeholder skill ids into `skills.json` until the game can execute melee and dash kinds; today every `cast` is a traveling projectile.
+Fox / owl / weasel live in `contracts/personas.json`.
+Melee and dash kinds live in `contracts/skills.json` and execute in `game/world.gd`.
 
 Headless evidence: `python3 tools/tune_check.py`.
 
@@ -100,10 +99,9 @@ If a hop is added, it must use these caps so it cannot reach the north wall.
 Cast origin is `self` plus 32 px along facing (`ORIGIN_OFFSET`), just outside the 24 px body.
 Omitted projectile fields (a skill that forgets `speed`) fall back to the fireball-ish defaults in `game/world.gd` so a forgotten row still arrives instead of crawling.
 
-### PLACEHOLDER skills (not in `skills.json` on this base)
+### Other v1 skills
 
-These rows are the numbers persona-lib should land on, already retuned for 1280×720.
-They are **not** wired here, because the current game spawns every `cast` as a traveling `Projectile`.
+These rows are in `contracts/skills.json` and execute as `melee` / `dash` / `projectile`.
 
 | Skill | kind | windup | range | speed | radius | damage | lifetime / duration | cooldown | knockback | mp | Why |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -116,8 +114,7 @@ They are **not** wired here, because the current game spawns every `cast` as a t
 
 ## Fox / owl / weasel overrides
 
-`contracts/personas.json` is **absent** on this base.
-When that catalog lands, use these stats (not the 480/440/360 draft):
+`contracts/personas.json` uses these stats (not the 480/440/360 draft):
 
 | id | name | `move_speed` | hp | mp | fly | jump | skills |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -150,7 +147,8 @@ Measured (headless, this PR):
 | Arena w/h/origin | `game/world.gd` `ARENA_*`, `game/project.godot` viewport |
 | Move bands, jump cap, body, charge/rest, stun | `game/creature.gd` constants |
 | Move clamp | `game/world.gd` `_verb_move` using `Creature.MOVE_SPEED_*` |
-| Fireball row | `contracts/skills.json` |
+| Fireball and persona skill rows | `contracts/skills.json` |
+| Persona stats / kit | `contracts/personas.json` |
 | Projectile omitted defaults / origin offset | `game/world.gd` `PROJ_DEFAULTS`, `ORIGIN_OFFSET` |
 | Cast windup | `contracts/skills.json` `windup` → `Creature.begin_cast` |
 | Wire examples | `contracts/protocol.md` (must match this file) |

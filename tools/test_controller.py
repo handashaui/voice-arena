@@ -61,19 +61,19 @@ def test_persona_library():
     expected = {
         "fox": {
             "name": "火狐",
-            "stats": {"hp_max": 100, "mp_max": 50, "move_speed": 480},
+            "stats": {"hp_max": 100, "mp_max": 50, "move_speed": 320},
             "loc": (False, True),
             "skills": ["fireball", "iron_claw"],
         },
         "owl": {
             "name": "猫头鹰",
-            "stats": {"hp_max": 70, "mp_max": 60, "move_speed": 360},
+            "stats": {"hp_max": 70, "mp_max": 60, "move_speed": 240},
             "loc": (True, False),
             "skills": ["eagle_strike", "tornado"],
         },
         "weasel": {
             "name": "迅貂",
-            "stats": {"hp_max": 120, "mp_max": 40, "move_speed": 440},
+            "stats": {"hp_max": 120, "mp_max": 40, "move_speed": 290},
             "loc": (False, True),
             "skills": ["flurry", "dash_cut"],
         },
@@ -108,15 +108,21 @@ def test_persona_library():
             check(sid not in desc, f"{pid} tools leaked {sid}")
             check(sid not in enum, f"{pid} enum leaked {sid}")
     fox = personas["fox"]["stats"]["move_speed"]
-    check(fox == 480, fox)
+    check(fox == 320, fox)
     check(skills["fireball"]["speed"] == 2 * fox, skills["fireball"]["speed"])
+    check(skills["fireball"]["speed"] == 640, skills["fireball"]["speed"])
+    check(skills["fireball"]["knockback"] == 160, skills["fireball"])
     check(skills["fireball"]["kind"] == "projectile", skills["fireball"])
     check(skills["iron_claw"]["kind"] == "melee", skills["iron_claw"])
     check(skills["eagle_strike"]["kind"] == "dash", skills["eagle_strike"])
     check(skills["eagle_strike"]["duration"] == 3.0, skills["eagle_strike"])
+    check(skills["eagle_strike"]["speed"] == 320, skills["eagle_strike"])
+    check(skills["eagle_strike"]["up_speed"] == 480, skills["eagle_strike"])
     check(skills["tornado"]["kind"] == "projectile", skills["tornado"])
+    check(skills["tornado"]["speed"] == 220, skills["tornado"])
     check(skills["flurry"]["kind"] == "melee" and skills["flurry"]["hits"] == 3, skills["flurry"])
     check(skills["dash_cut"]["kind"] == "dash", skills["dash_cut"])
+    check(skills["dash_cut"]["speed"] == 640, skills["dash_cut"])
     args = parse_args(["--persona", "owl", "--stub", "--text", "x", "--no-tts", "--fake-llm"])
     check(args.persona == "owl", args.persona)
     for pid in ("fox", "owl", "weasel"):

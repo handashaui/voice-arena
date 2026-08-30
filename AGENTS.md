@@ -42,7 +42,7 @@ The game reads `contracts/skills.json` from the repo root at runtime.
 ## Feel / tuning
 
 Human-readable numbers: `docs/params.md`.
-Apply in `contracts/skills.json` plus constants in `game/creature.gd` and `game/world.gd`.
+Apply in `contracts/skills.json`, `contracts/personas.json`, plus constants in `game/creature.gd` and `game/world.gd`.
 Headless check: `python3 tools/tune_check.py`.
 Do not retune by editing protocol examples first.
 

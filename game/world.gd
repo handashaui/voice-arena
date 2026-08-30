@@ -328,7 +328,7 @@ func _verb_move(c, p: Dictionary, epoch: int) -> Dictionary:
 	if p.has("speed"):
 		if not _is_num(p["speed"]) or not is_finite(float(p["speed"])):
 			return _ack(false, "move", epoch, c.eid, "bad_args", "speed not finite")
-		speed = clampf(float(p["speed"]), Creature.MOVE_SPEED_MIN, Creature.MOVE_SPEED_MAX)
+		speed = clampf(float(p["speed"]), 0.0, 480.0)
 	if has_pt:
 		if not p.has("x") or not p.has("y") or not _is_num(p["x"]) or not _is_num(p["y"]):
 			return _ack(false, "move", epoch, c.eid, "bad_args", "x and y required")

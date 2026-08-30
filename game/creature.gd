@@ -46,6 +46,8 @@ var can_jump := false
 var learned: Array = []
 var _impulse := Vector2.ZERO
 var _dash := {}
+var _hopping := false
+var _hop_origin_y := 0.0
 
 var _move_point := false
 var _move_dir := false
@@ -79,6 +81,7 @@ func setup(p_id: String, p_team: int, p_pos: Vector2, p_facing: Vector2, p_tex: 
 	learned = []
 	_dash = {}
 	_impulse = Vector2.ZERO
+	_hopping = false
 	motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
 	collision_layer = LAYER_CREATURE
 	collision_mask = LAYER_WALL
@@ -231,6 +234,8 @@ func finish_dash(up_kick: bool) -> void:
 	velocity = Vector2.ZERO
 	if up_kick and up > 0.0:
 		_impulse = Vector2(0.0, -up)
+		_hopping = true
+		_hop_origin_y = position.y
 	if cstate != "dead" and cstate != "stunned":
 		cstate = "idle"
 
@@ -487,16 +492,31 @@ func _tick_dash(delta: float) -> bool:
 
 
 func _apply_impulse(delta: float) -> void:
-	if _impulse.length() <= 0.5:
-		_impulse = Vector2.ZERO
-		return
 	if cstate == "dead":
+		_impulse = Vector2.ZERO
+		_hopping = false
+		return
+	if _hopping:
+		velocity.y += _impulse.y
+		if cstate != "charging" and cstate != "resting" and not is_dashing():
+			move_and_slide()
+		_impulse.y += HOP_GRAVITY * delta
+		if position.y <= _hop_origin_y - JUMP_HEIGHT_MAX:
+			position.y = _hop_origin_y - JUMP_HEIGHT_MAX
+			if _impulse.y < 0.0:
+				_impulse.y = 0.0
+		if _impulse.y > 0.0 and position.y >= _hop_origin_y:
+			position.y = _hop_origin_y
+			_impulse = Vector2.ZERO
+			_hopping = false
+		return
+	if _impulse.length() <= 0.5:
 		_impulse = Vector2.ZERO
 		return
 	velocity += _impulse
 	if cstate != "charging" and cstate != "resting" and not is_dashing():
 		move_and_slide()
-	_impulse = _impulse.move_toward(Vector2.ZERO, 900.0 * delta)
+	_impulse = _impulse.move_toward(Vector2.ZERO, KNOCKBACK_DECAY * delta)
 
 
 func _clamp_point(pt: Vector2) -> Vector2:
