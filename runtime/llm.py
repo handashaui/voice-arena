@@ -26,11 +26,15 @@ def _parse_args(raw) -> dict:
 
 
 class Llm:
-    def __init__(self, tools=None):
+    def __init__(self, tools=None, model=None, tool_choice="auto", temperature=0.7, max_tokens=None):
         self._client = AsyncOpenAI(
             base_url=BASE_URL, api_key=os.environ["LITELLM_API_KEY"]
         )
         self._tools = tools if tools is not None else _TOOLS
+        self.model = model or MODEL
+        self._tool_choice = tool_choice
+        self.temperature = temperature
+        self.max_tokens = max_tokens
 
     async def stream(self, messages: list[dict]):
         """流式产出可见文本(str) 或完整 tool_call(dict: name/arguments)。
@@ -38,15 +42,18 @@ class Llm:
         解析 `delta.tool_calls[].function.name` / `.arguments`，与 UserSimulator
         的 SSE 读法相同；不把 tool_call 当成挂断。
         """
-        response = await self._client.chat.completions.create(
-            model=MODEL,
-            messages=messages,
-            stream=True,
-            temperature=0.7,
-            tools=self._tools,
-            tool_choice="auto",
-            extra_body={"enable_thinking": False},
-        )
+        kwargs = {
+            "model": self.model,
+            "messages": messages,
+            "stream": True,
+            "temperature": self.temperature,
+            "tools": self._tools,
+            "tool_choice": self._tool_choice,
+            "extra_body": {"enable_thinking": False},
+        }
+        if self.max_tokens is not None:
+            kwargs["max_tokens"] = self.max_tokens
+        response = await self._client.chat.completions.create(**kwargs)
         acc: dict[int, dict] = {}
         try:
             # 直接把 SSE 读到 HTTP EOF；不能在 [DONE] 处提前关闭，否则 httpcore2 会报清理异常。

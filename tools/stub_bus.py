@@ -47,52 +47,70 @@ def envelope(typ: str, payload: dict, *, mid: str, tick: int = 0) -> dict:
     }
 
 
-def default_state(actor: str, tick: int, persona: str = "fox", row: dict | None = None) -> dict:
+def _creature(
+    eid: str,
+    team: int,
+    pos: list[float],
+    facing: list[float],
+    *,
+    persona: str = "",
+    row: dict | None = None,
+    hp: float | None = None,
+    mp: float | None = None,
+    jump_default: bool = False,
+) -> dict:
     stats = (row or {}).get("stats") or {}
     loc = (row or {}).get("locomotion") or {}
     hp_max = float(stats.get("hp_max", 100))
     mp_max = float(stats.get("mp_max", 50))
     return {
+        "id": eid,
+        "type": "creature",
+        "team": team,
+        "pos": pos,
+        "vel": [0.0, 0.0],
+        "facing": facing,
+        "hp": float(hp if hp is not None else hp_max),
+        "hp_max": hp_max,
+        "mp": float(mp if mp is not None else mp_max),
+        "mp_max": mp_max,
+        "state": "idle",
+        "charge": 0.0,
+        "cd": {},
+        "persona": persona,
+        "fly": bool(loc.get("fly", False)),
+        "jump": bool(loc.get("jump", jump_default)),
+    }
+
+
+def default_state(actor: str, tick: int, persona: str = "fox", row: dict | None = None) -> dict:
+    """Always emit c1 and e1. Apply the bound persona to the hello actor."""
+    c1_bound = actor == "c1"
+    e1_bound = actor == "e1"
+    c1 = _creature(
+        "c1",
+        0,
+        [200.0, 360.0],
+        [1.0, 0.0],
+        persona=persona if c1_bound else "",
+        row=row if c1_bound else None,
+        hp=80.0,
+        mp=35.0,
+        jump_default=True,
+    )
+    e1 = _creature(
+        "e1",
+        1,
+        [980.0, 360.0],
+        [-1.0, 0.0],
+        persona=persona if e1_bound else "",
+        row=row if e1_bound else None,
+        jump_default=False,
+    )
+    return {
         "dt": 0.0166667,
         "arena": {"w": 1280, "h": 720, "origin": "top_left", "y_down": True, "unit": "px"},
-        "entities": [
-            {
-                "id": actor,
-                "type": "creature",
-                "team": 0,
-                "pos": [200.0, 360.0],
-                "vel": [0.0, 0.0],
-                "facing": [1.0, 0.0],
-                "hp": 80.0,
-                "hp_max": hp_max,
-                "mp": 35.0,
-                "mp_max": mp_max,
-                "state": "idle",
-                "charge": 0.0,
-                "cd": {},
-                "persona": persona,
-                "fly": bool(loc.get("fly", False)),
-                "jump": bool(loc.get("jump", True)),
-            },
-            {
-                "id": "e1",
-                "type": "creature",
-                "team": 1,
-                "pos": [980.0, 360.0],
-                "vel": [0.0, 0.0],
-                "facing": [-1.0, 0.0],
-                "hp": 100.0,
-                "hp_max": 100.0,
-                "mp": 50.0,
-                "mp_max": 50.0,
-                "state": "idle",
-                "charge": 0.0,
-                "cd": {},
-                "persona": "",
-                "fly": False,
-                "jump": False,
-            },
-        ],
+        "entities": [c1, e1],
     }
 
 
