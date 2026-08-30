@@ -12,6 +12,7 @@ The four files must stay mutually consistent.
 New skills are rows in `skills.json`, never new message types or verbs.
 New playable characters are rows in `personas.json`. The controller selects one with `--persona` and sends that id on `hello`.
 Object use is one `interact` tool/verb, never a family of `drink` / `smash` / `look` / `comfort`.
+Delayed orders are one controller-only tool: `plan_when`. Never a family of `wait` / `dodge` verbs.
 
 Envelope `v` stays integer `1`.
 Receivers still reject any other `v`.
@@ -404,7 +405,7 @@ Not mixed into `state` or `speech`.
 The controller does not ack.
 Unknown payload fields stay ignored.
 
-Use this so a later pending-plan slot can fire without parsing chat.
+Use this so the controller pending-plan slot (`plan_when`) can fire without parsing chat.
 
 ```json
 {
@@ -427,7 +428,7 @@ Shared payload fields:
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `kind` | string | yes | `object_changed` \| `creature_sense` |
-| `event` | string | yes | Stable token a later pending-plan slot matches. See tables. |
+| `event` | string | yes | Stable token the pending-plan slot matches. See tables. |
 | `object` | string | `object_changed` | `objects[]` id |
 | `actor` | string | `creature_sense` | Who sensed, or the creature the cue is about |
 | `source` | string | no | Who/what emitted the cue |
@@ -485,7 +486,7 @@ Sense tokens:
 | `fear` | Fear-adjacent cue (fire-fear and similar) |
 
 Boss cue tokens (data only; this spec does not implement a boss).
-A later pending-plan slot matches `payload.event` (or `payload.kind` plus `payload.event`) without reading `speech`.
+The pending-plan slot matches `payload.event` (or `payload.kind` plus `payload.event` when the slot set `kind`) without reading `speech`.
 
 | `event` | Meaning |
 | --- | --- |
@@ -811,12 +812,16 @@ Shape matches UserSimulator's OpenAI `type: "function"` objects (`delta.tool_cal
 Keep the verb table orthogonal.
 Combat stays `move` / `stop` / `charge` / `rest` / `cast`.
 Object use is one more tool: `interact`.
+Delayed orders are one more **controller-only** tool: `plan_when`.
+It is not a wire verb. The game never sees `verb: "plan_when"`.
 Do not add `move_to` and `move_dir` as two tools.
 Do not add `fireball` as a tool.
 Do not add `drink` / `smash` / `look` / `comfort` as tools or verbs.
+Do not add `wait` / `dodge` / `wait_for` as tools or verbs.
 
-The LLM tool argument names are a thin mapping onto the wire `action` payload.
+The LLM tool argument names for combat and `interact` are a thin mapping onto the wire `action` payload.
 They are not a second protocol.
+`plan_when` is the exception: it arms one pending-plan slot on the player loop (`runtime/plan.py`) instead of sending an `action`.
 
 Controller mapping from a tool_call to a wire `action`:
 
@@ -830,6 +835,13 @@ Controller mapping from a tool_call to a wire `action`:
 8. Allocate `id`, stamp `epoch`.
 9. If the controller knows the kit, a `cast` whose `skill` is not in that list is dropped before send.
 10. LLM `interact.target` → wire `target`. LLM `interact.intent` → wire `intent` when provided. Missing `target` is dropped before send.
+11. LLM `plan_when` does **not** become a wire `action`.
+    `event` is the `world_event.payload.event` token to wait for (`boss_charges`, `boss_under_stalactite`, `boss_stunned`, plus the object/sense tokens in the tables above).
+    Optional `kind` also has to match `payload.kind`.
+    `actions[]` are ordinary tool calls (`move`, `interact`, `cast`, …) stored in **one** pending-plan slot.
+    When a `world_event` arrives whose `payload.event` matches, the controller binds those stored actions and sends them immediately. No extra LLM turn.
+    One slot. A new `plan_when` replaces it. A new player order (new speech turn / `--text` turn) clears it.
+    If the event never arrives, the slot stays until one of those two replacements. There is no timer.
 
 The runtime advertises only the bound persona's skill ids on the `cast` tool.
 Do not add one LLM tool per skill.
@@ -842,7 +854,8 @@ One LLM turn may yield visible text and zero or more tool_calls.
 v1 default is wait-for-orders: no `action` unless the latest player line is a command.
 Idle/chat turns may be a rare short line, or silence. Do not ramble. Do not move or cast on your own.
 Content deltas stream to TTS.
-Tool calls become `action` messages.
+Tool calls named `move` / `stop` / `charge` / `rest` / `cast` / `interact` become `action` messages.
+A `plan_when` tool call arms the pending-plan slot instead.
 
 ## Speech (`type: "speech"`)
 
@@ -1012,8 +1025,9 @@ A controller implementation is conformant if it:
 1. Sends `hello` then waits for `hello_ok` before actions.
 2. Maps the OpenAI tools onto `action` messages, with `cast` advertising only the bound persona's skill ids.
    v1.1 includes `interact` (`name` → `verb`, `target` / `intent` copied through).
+   `plan_when` is controller-only: it arms the pending-plan slot and is never a wire `action`.
 3. Sends `speech` for LLM content on the same bus.
 4. Drops stale-epoch sends.
 5. Reads state without blocking the VAD/ASR loop.
 6. Reconnects the WS path without human input.
-7. Ignores unknown fields and unknown `type` values, including `world_event` until a later plan slot consumes it.
+7. Consumes `world_event` with one pending-plan slot: matching `payload.event` fires the stored actions with no extra LLM turn. Unknown other types stay ignored.

@@ -12,6 +12,7 @@ from pathlib import Path
 
 from bus import ROOT, Bus, bind_tool_call, log
 from llm import FakeLlm, Llm
+from plan import PLAN_WHEN, PendingPlan, fire_world_event
 from script import DEFAULT_PERSONA, Script, compact_world, persona_ids, tools_for_persona
 from stack import (
     DEFAULT_STACK,
@@ -151,8 +152,12 @@ async def play_turn(
     default_skill: str = "fireball",
     allowed_skills=None,
     tts_voice: str | None = None,
+    plan: PendingPlan | None = None,
 ):
-    """One LLM turn: content -> speech (+ TTS), tool_calls -> action. Epoch-gated."""
+    """One LLM turn: content -> speech (+ TTS), tool_calls -> action. Epoch-gated.
+
+    `plan_when` arms `plan` (one slot) instead of becoming a wire action.
+    """
     session = None
     started = None
     if use_tts:
@@ -193,8 +198,19 @@ async def play_turn(
                 elif isinstance(delta, dict) and delta.get("name"):
                     if my_epoch != epoch_get():
                         return
+                    name = delta["name"]
+                    if name == PLAN_WHEN:
+                        if plan is None:
+                            log_fn("plan_when dropped (no slot)")
+                            continue
+                        slot = plan.arm_from_tool(delta.get("arguments") or {}, my_epoch)
+                        if slot:
+                            log_fn(f"plan_when event={slot.get('event')} epoch={my_epoch}")
+                        else:
+                            log_fn("plan_when dropped (bad args)")
+                        continue
                     payload = bind_tool_call(
-                        delta["name"],
+                        name,
                         delta.get("arguments") or {},
                         my_epoch,
                         bus.actor,
@@ -282,6 +298,7 @@ async def run(args):
     mic = None
     tts_voice = None
     stop = asyncio.Event()
+    plan = PendingPlan()
     if not args.no_tts:
         from tts import voice_key_for_persona
         if args.voice:
@@ -298,7 +315,27 @@ async def run(args):
 
     reply_task: asyncio.Task | None = None
 
+    def drop_plan(reason: str):
+        dropped = plan.replace_on_player_order()
+        if dropped:
+            log_fn(f"plan_when dropped ({reason}) was={dropped.get('event')}")
+
+    async def on_world_event(payload):
+        sent = await fire_world_event(
+            bus,
+            plan,
+            payload if isinstance(payload, dict) else {},
+            epoch_get(),
+            default_skill=script.default_skill,
+            allowed_skills=script.skill_ids,
+        )
+        for item in sent:
+            log_fn(f"action {item.get('verb')} epoch={epoch_get()} (plan_when)")
+
+    bus.on_world_event = on_world_event
+
     async def reply(my_epoch: int, user_text: str):
+        drop_plan("new player order")
         script.player_said(user_text, compact_world(bus.latest_state, bus.actor))
         stream = llm.stream(script.messages())
         play_pcm = None
@@ -315,6 +352,7 @@ async def run(args):
             default_skill=script.default_skill,
             allowed_skills=script.skill_ids,
             tts_voice=tts_voice,
+            plan=plan,
         )
         if text:
             script.me_said(text)
@@ -393,6 +431,7 @@ async def run(args):
                         in_speech = True
                         epoch += 1
                         log_fn("speech_start")
+                        drop_plan("new player order")
                         if reply_task and not reply_task.done():
                             reply_task.cancel()
                         mic.stop_playing()

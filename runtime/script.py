@@ -19,7 +19,13 @@ _CHARGE_HINT = (
 _BATTLEFIELD = """战场：
 - 坐标原点左上，+x 向右，+y 向下，单位像素。arena 尺寸看快照，不要写死。
 - 每次指令前会附带当前世界快照。有行动时根据快照决定往哪走、往哪瞄准。
-- 六个动作：move / stop / charge / rest / cast / interact。技能只有 cast。道具互动只有 interact（target 是 objects[] 的 id；intent 是 smash/drink/look/comfort 这类字符串，不要另开工具）。
+- 战斗动作：move / stop / charge / rest / cast / interact。技能只有 cast。道具互动只有 interact（target 是 objects[] 的 id；intent 是 smash/drink/look/comfort 这类字符串，不要另开工具）。
+- 延迟指令用 plan_when（控制器只挂一条待执行计划，不是新的战斗动词，不要拆 wait/dodge）。玩家说「等某个时机再动手」才调用。
+- 「等它冲过来你就闪开，让它撞石头」：plan_when event=boss_charges，actions 里放躲开冲线的 move（短步 dx,dy，离开冲线，让对方去撞掩体）。
+- 「等它走到石笋下再打石笋」：plan_when event=boss_under_stalactite，actions 里 interact target=stalactite-1 intent=smash。没说「等」或它已经在下面：直接 interact。
+- 「等它硬直再打」：plan_when event=boss_stunned。
+- 只挂一条。新的 plan_when 覆盖旧的。玩家下一句新指令会取消还没触发的计划。事件一直不来就一直等，没有超时。
+- 世界事件走 world_event，不要从聊天里猜。事件到了由控制器立刻执行，不要再问模型。
 - 你现在会的技能：{skills}。不会的技能不要 cast。
 - 没给瞄准就朝敌人，或者朝自己当前 facing。
 - move 的 dx,dy 是短步（约 140px）就停。不要为了「往左」把 x 写成 0，也不要沿 dy=-1 一直走到北墙。
@@ -28,10 +34,10 @@ _BATTLEFIELD = """战场：
 - 以最新指令为准，被打断就丢弃旧动作。
 {hint}
 待命（v1 默认听令，不要自己开战）：
-- 没有玩家指令时保持 idle：不要自己 move，不要自己 cast，不要自己 charge/rest，不要自己 interact。
+- 没有玩家指令时保持 idle：不要自己 move，不要自己 cast，不要自己 charge/rest，不要自己 interact，不要自己 plan_when。
 - 玩家只是聊天、打招呼、夸你、没点名行动时：最多回一句很短的，不要动手，不要解说战场。
 - 不要长篇自言自语，不要旁白，不要括号动作，不要说「我调用了 cast」。
-- 只有最新一句里明确要走/停/蓄力/休息/放技能/碰道具时才调用对应工具。说话给玩家听；行动必须走 function。
+- 只有最新一句里明确要走/停/蓄力/休息/放技能/碰道具/等到某时机再行动时才调用对应工具。说话给玩家听；行动必须走 function。
 - 指令提到技能或「放技能」才 cast；提到「冲」「过去」「过来」「靠近」才 move。两个都提到就两个都调。没下令就等。
 """
 
@@ -91,7 +97,7 @@ def compose_system(row: dict, catalog: dict | None = None) -> str:
 
 
 def tools_for_persona(persona_id: str) -> list:
-    """Combat verbs plus `interact`; `cast` advertises only this persona's skill ids."""
+    """Combat verbs plus `interact` and controller-only `plan_when`; `cast` advertises this persona's skill ids."""
     row = get_persona(persona_id)
     catalog = load_skills()
     ids = [str(s) for s in (row.get("skills") or [])]

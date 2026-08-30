@@ -104,6 +104,8 @@ class Bus:
         self._ack_task: asyncio.Task | None = None
         self._inbox: list[dict] = []
         self.sent: list[dict] = []
+        self.latest_world_event: dict | None = None
+        self.on_world_event = None
 
     def _next_id(self) -> str:
         self._seq += 1
@@ -131,6 +133,7 @@ class Bus:
 
     async def close(self):
         self._running = False
+        self.on_world_event = None
         self._hello_ok.set()
         await self._drop()
         for t in (self._task, self._ping_task, self._ack_task):
@@ -354,11 +357,28 @@ class Bus:
             if payload.get("code") == "bad_version":
                 self._fatal = True
                 asyncio.create_task(self.close())
+        elif typ == "world_event":
+            self.latest_world_event = payload
+            cb = self.on_world_event
+            if cb is not None:
+                try:
+                    result = cb(payload)
+                except Exception as e:
+                    log(f"world_event handler: {e}")
+                else:
+                    if asyncio.iscoroutine(result):
+                        asyncio.create_task(self._await_world_event(result))
         elif typ == "ping":
             asyncio.create_task(self._send("pong", payload, id=msg.get("id")))
         elif typ == "pong":
             self._last_pong = time.monotonic()
         # unknown types ignored
+
+    async def _await_world_event(self, coro):
+        try:
+            await coro
+        except Exception as e:
+            log(f"world_event handler: {e}")
 
     async def _ping_loop(self):
         while self._running and not self._fatal:
