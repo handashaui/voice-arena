@@ -1,6 +1,6 @@
 {
   "fireball": {
-    "speed": 400,
+    "speed": 640,
     "damage": 20,
     "lifetime": 2.0,
     "radius": 12,
@@ -8,8 +8,9 @@
     "hp_cost": 0,
     "pierce": 0,
     "homing": false,
-    "knockback": 80,
+    "knockback": 160,
     "friendly_fire": false,
-    "cooldown": 0.6
+    "cooldown": 0.6,
+    "windup": 0.15
   }
 }

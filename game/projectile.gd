@@ -14,7 +14,7 @@ var facing := Vector2.RIGHT
 var radius := 12.0
 var damage := 20.0
 var ttl := 2.0
-var speed := 400.0
+var speed := 640.0
 var pierce := 0
 var homing := false
 var knockback := 0.0
@@ -39,7 +39,7 @@ func setup(p_world: Node, p_id: String, p_kind: String, p_owner: String, p_team:
 	team = p_team
 	position = p_pos
 	facing = p_dir.normalized() if p_dir.length() > 0.0 else Vector2.RIGHT
-	speed = float(desc.get("speed", 400.0))
+	speed = float(desc.get("speed", 640.0))
 	damage = float(desc.get("damage", 20.0))
 	ttl = float(desc.get("lifetime", 2.0))
 	radius = float(desc.get("radius", 12.0))

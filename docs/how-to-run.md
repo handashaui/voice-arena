@@ -63,6 +63,15 @@ Proves handshake, 20 Hz `state`, the five verbs, fireball, and speech without th
 
 `bus_drive.py` is stdlib-only, so `python3 tools/bus_drive.py` also works.
 
+## Feel numbers
+
+`docs/params.md` is the global parameter document (arena, move bands, jump cap, charge/rest, per-skill table).
+Headless timing check against the real Godot arena:
+
+```
+python3 tools/tune_check.py
+```
+
 ## Controller
 
 Against a running game (windowed websocket default):

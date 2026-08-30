@@ -4,6 +4,7 @@ extends CharacterBody2D
 const LAYER_CREATURE := 1
 const LAYER_WALL := 4
 const BODY_PX := 56.0
+const BODY_RADIUS := 24.0
 const ARRIVE_PX := 10.0
 const CHARGE_PER_SEC := 1.0
 const REST_HP_PER_SEC := 15.0
@@ -11,15 +12,27 @@ const REST_MP_PER_SEC := 20.0
 const CAST_SECS := 0.15
 const STUN_SECS := 0.30
 const CHARGE_IDLE_DECAY_SECS := 2.0
-const DEFAULT_SPEED := 400.0
+const SPEED_SLOW := 240.0
+const SPEED_MELEE := 290.0
+const SPEED_FAST := 320.0
+const DEFAULT_SPEED := SPEED_FAST
+const MOVE_SPEED_MIN := 0.0
+const MOVE_SPEED_MAX := 480.0
+const JUMP_HEIGHT_MAX := 120.0
+const HOP_GRAVITY := 1600.0
+const JUMP_SPEED := 620.0
+const FLY_SPEED := SPEED_SLOW
+const KNOCKBACK_DECAY := 800.0
 const SPEECH_SECS := 2.5
+const HP_DEFAULT := 100.0
+const MP_DEFAULT := 50.0
 
 var eid := ""
 var team := 0
-var hp := 100.0
-var hp_max := 100.0
-var mp := 50.0
-var mp_max := 50.0
+var hp := HP_DEFAULT
+var hp_max := HP_DEFAULT
+var mp := MP_DEFAULT
+var mp_max := MP_DEFAULT
 var facing := Vector2.RIGHT
 var cstate := "idle"
 var charge := 0.0
@@ -37,7 +50,7 @@ var _charge_idle := 0.0
 var _knockback := Vector2.ZERO
 var _speech_left := 0.0
 var _arena := Vector2(1280.0, 720.0)
-var _radius := 20.0
+var _radius := BODY_RADIUS
 var _textures := {}
 
 var _sprite: Sprite2D
@@ -128,7 +141,7 @@ func _physics_process(delta: float) -> void:
 		"stunned":
 			velocity = _knockback
 			move_and_slide()
-			_knockback = _knockback.move_toward(Vector2.ZERO, 400.0 * delta)
+			_knockback = _knockback.move_toward(Vector2.ZERO, KNOCKBACK_DECAY * delta)
 			_stun_left -= delta
 			if _stun_left <= 0.0:
 				cstate = "idle"
@@ -268,8 +281,8 @@ func apply_rest(on: bool) -> void:
 		cstate = "idle"
 
 
-func begin_cast() -> void:
-	_cast_left = CAST_SECS
+func begin_cast(secs: float = -1.0) -> void:
+	_cast_left = CAST_SECS if secs < 0.0 else maxf(0.0, secs)
 	cstate = "casting"
 
 

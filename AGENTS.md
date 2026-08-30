@@ -36,6 +36,13 @@ Project lives in `game/`. Launch with `tools/run_game.sh` (`--bus=stdio` or `--b
 Hand-drive the bus without the voice lane: `python3 tools/bus_drive.py stdio` or `python3 tools/bus_drive.py ws --spawn`.
 The game reads `contracts/skills.json` from the repo root at runtime.
 
+## Feel / tuning
+
+Human-readable numbers: `docs/params.md`.
+Apply in `contracts/skills.json` plus constants in `game/creature.gd` and `game/world.gd`.
+Headless check: `python3 tools/tune_check.py`.
+Do not retune by editing protocol examples first.
+
 ## Maintaining this file
 
 Keep this file for knowledge useful to almost every future agent session in this project.
