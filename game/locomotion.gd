@@ -5,7 +5,7 @@ extends Node2D
 
 const MOVE_EPS := 18.0
 const WALK_HZ_AT_DEFAULT := 2.4
-const WALK_REF_SPEED := 320.0
+const WALK_REF_SPEED := 200.0
 const IDLE_BREATH_HZ := 0.65
 const ANTICIPATE_SECS := 0.09
 const SETTLE_SECS := 0.12
@@ -110,11 +110,12 @@ func _ready() -> void:
 	_update_deform(false, "idle", 0.0)
 
 
-func tick(delta: float, velocity: Vector2, cstate: String, facing: Vector2) -> void:
+func tick(delta: float, velocity: Vector2, cstate: String, facing: Vector2, hopping: bool = false) -> void:
 	if not _ready_ok:
 		return
 	var spd := velocity.length()
-	var walking := (cstate == "moving" or spd > MOVE_EPS) and cstate != "dead" and cstate != "charging" and cstate != "resting" and cstate != "stunned"
+	var airborne := hopping or velocity.y < -40.0
+	var walking := (cstate == "moving" or spd > MOVE_EPS) and cstate != "dead" and cstate != "charging" and cstate != "resting" and cstate != "stunned" and not airborne
 	var want := _clip_for(cstate, walking)
 	if want != clip:
 		if want == "walk" and not _was_moving:
@@ -149,7 +150,7 @@ func tick(delta: float, velocity: Vector2, cstate: String, facing: Vector2) -> v
 	if is_instance_valid(_sprite):
 		_sprite.flip_h = _flip
 	_advance_frame(cstate)
-	_update_deform(walking, cstate, spd)
+	_update_deform(walking, cstate, spd, hopping or velocity.y < -40.0)
 
 
 func _clip_for(cstate: String, walking: bool) -> String:
@@ -211,13 +212,18 @@ func _apply_tex(tex: Texture2D) -> void:
 		_base_scale = Vector2(s, s)
 
 
-func _update_deform(walking: bool, cstate: String, _spd: float) -> void:
+func _update_deform(walking: bool, cstate: String, _spd: float, hopping: bool = false) -> void:
 	_lift = 0.0
 	var squash_x := 1.0
 	var squash_y := 1.0
 	var bob := 0.0
 	var lean := 0.0
-	if cstate == "dead":
+	if hopping:
+		_lift = 1.0
+		bob = -10.0
+		squash_y = 1.12
+		squash_x = 0.92
+	elif cstate == "dead":
 		squash_y = 0.88
 		squash_x = 1.08
 		bob = 3.0

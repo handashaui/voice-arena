@@ -176,6 +176,7 @@ do_check() {
 
   local map
   for map in \
+    "docs/design/arena/layout-f-bowl.jpg" \
     "docs/design/concept-art/keyed/pixel-arena.jpg" \
     "docs/design/concept-art/keyed/pixel-battlefield.png" \
     "docs/design/concept-art/keyed/pixel-battlefield.jpg"
@@ -185,12 +186,18 @@ do_check() {
       break
     fi
   done
-  if ! grep -q "pixel-battlefield.png" "${ROOT}/game/world.gd" ||
+  if ! grep -q "layout-f-bowl.jpg" "${ROOT}/game/world.gd" ||
      ! grep -q "_load_arena_map" "${ROOT}/game/world.gd"; then
-    echo "FAIL: game/world.gd does not load the arena map" >&2
+    echo "FAIL: game/world.gd does not load the F 3/4 bowl map" >&2
     failed=1
   else
-    echo "world.gd: _load_arena_map present"
+    echo "world.gd: _load_arena_map present (F bowl)"
+  fi
+  if [[ ! -f "${ROOT}/docs/design/boot/hey-kitsu.jpg" ]]; then
+    echo "FAIL: missing poster docs/design/boot/hey-kitsu.jpg" >&2
+    failed=1
+  else
+    echo "poster: docs/design/boot/hey-kitsu.jpg"
   fi
 
   local godot=""
@@ -310,6 +317,7 @@ if [[ "$need_game" == 1 ]]; then
   existing="$(listen_pid || true)"
   if [[ -n "$existing" ]]; then
     if is_this_game_pid "$existing"; then
+      GAME_PID="$existing"
       echo "play: ws://${HOST}:${PORT} already this game (pid ${existing}); attaching controller"
     else
       echo "play: port ${PORT} is in use by pid ${existing}, not this game (${ROOT}/game)." >&2
@@ -318,6 +326,11 @@ if [[ "$need_game" == 1 ]]; then
     fi
   else
     echo "play: starting Godot window (game server ws://${HOST}:${PORT})"
+    for a in "${FORWARD[@]+"${FORWARD[@]}"}"; do
+      if [[ "$a" == "--text" ]]; then
+        export VA_SKIP_BOOT=1
+      fi
+    done
     "${ROOT}/tools/run_game.sh" --bus=ws --port="$PORT" &
     GAME_PID=$!
     OWNED_GAME=1
@@ -337,5 +350,10 @@ if [[ "$want_mic" == 1 && "$need_game" == 1 ]]; then
   echo "play: microphone lives here, not in the Godot window"
   echo "play: wait for: mic open, listening"
 fi
+WATCH=()
+if [[ -n "$GAME_PID" ]]; then
+  WATCH=(--watch-pid "$GAME_PID")
+  echo "play: watching Godot pid ${GAME_PID} (window close stops the controller)"
+fi
 export PYTHONUNBUFFERED=1
-"${ROOT}/.venv/bin/python" "${ROOT}/tools/run.py" --bus ws --host "$HOST" --port "$PORT" "${FORWARD[@]+"${FORWARD[@]}"}"
+"${ROOT}/.venv/bin/python" "${ROOT}/tools/run.py" --bus ws --host "$HOST" --port "$PORT" "${WATCH[@]+"${WATCH[@]}"}" "${FORWARD[@]+"${FORWARD[@]}"}"

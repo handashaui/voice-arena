@@ -22,6 +22,9 @@ _BATTLEFIELD = """战场：
 - 五个动作：move / stop / charge / rest / cast。技能只有 cast。
 - 你现在会的技能：{skills}。不会的技能不要 cast。
 - 没给瞄准就朝敌人，或者朝自己当前 facing。
+- move 的 dx,dy 是短步（约 140px）就停。不要为了「往左」把 x 写成 0，也不要沿 dy=-1 一直走到北墙。
+- 「跳 / 往上」用 dx=0, dy=-1：会 hop，最高 120px。不要用 y=0 的点。
+- 「冲向敌人」才用 x,y 目标点，点在敌人附近，不要点在墙上。
 - 以最新指令为准，被打断就丢弃旧动作。
 {hint}
 待命（v1 默认听令，不要自己开战）：
@@ -114,6 +117,32 @@ def tools_for_persona(persona_id: str) -> list:
     return tools
 
 
+def incoming_warning(me: dict, proj: dict) -> str:
+    """One line if a projectile is heading toward me."""
+    mpos = me.get("pos") or [0, 0]
+    ppos = proj.get("pos") or [0, 0]
+    vel = proj.get("vel") or [0, 0]
+    relx = float(mpos[0]) - float(ppos[0])
+    rely = float(mpos[1]) - float(ppos[1])
+    vx, vy = float(vel[0]), float(vel[1])
+    speed2 = vx * vx + vy * vy
+    if speed2 <= 1.0:
+        return ""
+    t = (relx * vx + rely * vy) / speed2
+    if t < 0 or t > 2.5:
+        return ""
+    closest_x = float(ppos[0]) + vx * t
+    closest_y = float(ppos[1]) + vy * t
+    dist = ((closest_x - float(mpos[0])) ** 2 + (closest_y - float(mpos[1])) ** 2) ** 0.5
+    rad = float(proj.get("radius") or 12) + 28
+    if dist > rad + 40:
+        return ""
+    return (
+        f"INCOMING {proj.get('kind')} hits YOU in {t:.2f}s "
+        f"(sidestep perpendicular, do not walk into the wall)"
+    )
+
+
 def compact_world(state: dict | None, actor: str) -> str:
     """把 20Hz 快照压成几行，塞进 LLM 上下文。没有快照就明说。"""
     if not state:
@@ -122,7 +151,9 @@ def compact_world(state: dict | None, actor: str) -> str:
     w = arena.get("w")
     h = arena.get("h")
     lines = [f"arena {w}x{h} origin=top_left y_down px"]
-    for e in state.get("entities") or []:
+    ents = state.get("entities") or []
+    me_row = next((c for c in ents if c.get("id") == actor and c.get("type") == "creature"), None)
+    for e in ents:
         et = e.get("type")
         eid = e.get("id")
         pos = e.get("pos") or [0, 0]
@@ -153,6 +184,10 @@ def compact_world(state: dict | None, actor: str) -> str:
                 f"pos=({pos[0]:.0f},{pos[1]:.0f}) vel=({vel[0]:.0f},{vel[1]:.0f}) "
                 f"owner={e.get('owner')} ttl={e.get('ttl', 0):.2f}"
             )
+            if me_row and e.get("owner") != actor:
+                warn = incoming_warning(me_row, e)
+                if warn:
+                    lines.append(warn)
     return "\n".join(lines) if len(lines) > 1 else lines[0]
 
 

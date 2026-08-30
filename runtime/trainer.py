@@ -20,6 +20,7 @@ from script import (
     DEFAULT_PERSONA,
     compact_world,
     get_persona,
+    incoming_warning,
     load_skills,
     persona_ids,
     skill_label,
@@ -137,6 +138,189 @@ def hp_map(state: dict | None) -> dict:
         if e.get("type") == "creature" and e.get("id"):
             out[e["id"]] = e.get("hp")
     return out
+
+
+def _arena_size(state: dict | None) -> tuple[float, float]:
+    arena = (state or {}).get("arena") or {}
+    return float(arena.get("w") or 1280), float(arena.get("h") or 720)
+
+
+def incoming_projectiles(state: dict | None, actor: str) -> list[dict]:
+    me = creature(state, actor)
+    if not me:
+        return []
+    out = []
+    for e in (state or {}).get("entities") or []:
+        if e.get("type") != "projectile":
+            continue
+        if e.get("owner") == actor:
+            continue
+        if incoming_warning(me, e):
+            out.append(e)
+    return out
+
+
+def _away_from_wall(me: dict, dx: float, dy: float, state: dict | None) -> tuple[float, float]:
+    w, h = _arena_size(state)
+    pos = me.get("pos") or [0, 0]
+    x, y = float(pos[0]), float(pos[1])
+    margin = 360.0
+    if dx < 0 and x <= margin:
+        dx = 1.0
+    if dx > 0 and (w - x) <= margin:
+        dx = -1.0
+    if dy < 0 and y <= margin:
+        dy = 1.0
+    if dy > 0 and (h - y) <= margin:
+        dy = -1.0
+    if abs(dx) < 0.01 and abs(dy) < 0.01:
+        dx = 1.0 if x < w * 0.5 else -1.0
+        dy = 0.0
+    return dx, dy
+
+
+_HEAVY_SKILLS = ("fireball", "tornado")
+_POKE_SKILLS = ("spark", "gust", "dart", "iron_claw", "flurry")
+
+
+def _skill_needs_charge(skill: str) -> bool:
+    return skill in _HEAVY_SKILLS
+
+
+def _legal_cast_skill(
+    skills: list[str],
+    default_skill: str,
+    charge: float,
+    mp: float,
+    cd: dict,
+) -> str | None:
+    """Pick a skill that will not bounce insufficient_charge."""
+    pool = list(skills) if skills else ([default_skill] if default_skill else [])
+    ordered = []
+    if default_skill:
+        ordered.append(default_skill)
+    for sid in _POKE_SKILLS:
+        if sid not in ordered:
+            ordered.append(sid)
+    for sid in pool:
+        if sid not in ordered:
+            ordered.append(sid)
+    for sid in ordered:
+        if pool and sid not in pool:
+            continue
+        if _skill_needs_charge(sid) and charge + 0.0001 < 0.5:
+            continue
+        if float((cd or {}).get(sid, 0) or 0) > 0.05:
+            continue
+        if mp < 4:
+            continue
+        return sid
+    return None
+
+
+def instinct_tool_calls(
+    state: dict | None,
+    actor: str,
+    allowed_skills: list[str] | tuple[str, ...] | None = None,
+    default_skill: str = "fireball",
+) -> list[dict]:
+    """Deterministic fight/dodge. Used as fallback and for the incoming-fireball stub test."""
+    me = creature(state, actor)
+    if not me or me.get("state") == "dead":
+        return []
+    foe_id = "c1" if actor == "e1" else "e1"
+    foe = creature(state, foe_id)
+    skills = [str(s) for s in (allowed_skills or [])]
+    calls: list[dict] = []
+    threats = incoming_projectiles(state, actor)
+    if threats:
+        proj = threats[0]
+        vel = proj.get("vel") or [0.0, 0.0]
+        vx, vy = float(vel[0]), float(vel[1])
+        # Perpendicular sidestep. Prefer the axis with more room.
+        if abs(vx) >= abs(vy):
+            dx, dy = 0.0, 1.0 if (me.get("pos") or [0, 360])[1] < 400 else -1.0
+        else:
+            dx, dy = 1.0 if (me.get("pos") or [640, 0])[0] < 640 else -1.0, 0.0
+        dx, dy = _away_from_wall(me, dx, dy, state)
+        calls.append({"name": "move", "arguments": {"dx": dx, "dy": dy}})
+        return calls
+    mpos = me.get("pos") or [0, 0]
+    fpos = (foe or {}).get("pos") or [640.0, 360.0]
+    dx = float(fpos[0]) - float(mpos[0])
+    dy = float(fpos[1]) - float(mpos[1])
+    dist = (dx * dx + dy * dy) ** 0.5
+    mp = float(me.get("mp") or 0)
+    charge = float(me.get("charge") or 0)
+    cd = me.get("cd") or {}
+    skill = _legal_cast_skill(skills, default_skill, charge, mp, cd)
+    if foe and skill:
+        aim_dx, aim_dy = (dx, dy) if dist > 1 else (-1.0, 0.0)
+        calls.append(
+            {
+                "name": "cast",
+                "arguments": {"skill": skill, "dx": aim_dx, "dy": aim_dy},
+            }
+        )
+        if dist > 520:
+            mx, my = _away_from_wall(me, dx, dy, state)
+            calls.append({"name": "move", "arguments": {"dx": mx, "dy": my}})
+        return calls
+    if foe and any(_skill_needs_charge(s) for s in (skills or [default_skill])) and charge + 0.0001 < 0.5:
+        calls.append({"name": "charge", "arguments": {"on": True}})
+        return calls
+    if dist > 180 and foe:
+        mx, my = _away_from_wall(me, dx, dy, state)
+        calls.append({"name": "move", "arguments": {"dx": mx, "dy": my}})
+        return calls
+    if mp < 6:
+        calls.append({"name": "rest", "arguments": {"on": True}})
+        return calls
+    return calls
+
+
+def merge_instinct(tool_calls: list[dict], state: dict | None, actor: str, **kwargs) -> list[dict]:
+    instinct = instinct_tool_calls(state, actor, **kwargs)
+    if not tool_calls:
+        return instinct
+    names = [str(c.get("name")) for c in tool_calls]
+    if incoming_projectiles(state, actor) and "move" not in names:
+        return instinct[:1] + tool_calls
+    me = creature(state, actor)
+    charge = float((me or {}).get("charge") or 0)
+    allowed = [str(s) for s in (kwargs.get("allowed_skills") or [])]
+    default_skill = str(kwargs.get("default_skill") or "fireball")
+    out = []
+    for c in tool_calls:
+        if c.get("name") == "move" and me:
+            args = dict(c.get("arguments") or {})
+            if "dx" in args or "dy" in args:
+                dx, dy = _away_from_wall(me, float(args.get("dx") or 0), float(args.get("dy") or 0), state)
+                args["dx"], args["dy"] = dx, dy
+                args.pop("x", None)
+                args.pop("y", None)
+                c = {"name": "move", "arguments": args}
+        elif c.get("name") == "cast":
+            args = dict(c.get("arguments") or {})
+            sk = str(args.get("skill") or default_skill)
+            if _skill_needs_charge(sk) and charge + 0.0001 < 0.5:
+                poke = _legal_cast_skill(
+                    allowed,
+                    default_skill,
+                    charge,
+                    float((me or {}).get("mp") or 0),
+                    (me or {}).get("cd") or {},
+                )
+                if poke:
+                    args["skill"] = poke
+                    c = {"name": "cast", "arguments": args}
+                else:
+                    c = {"name": "charge", "arguments": {"on": True}}
+        out.append(c)
+    if "cast" not in names and "charge" not in names and instinct:
+        if instinct[0].get("name") in ("cast", "charge"):
+            out.append(instinct[0])
+    return out[:MAX_TOOLS]
 
 
 def trainer_messages(prompt: str, world: str) -> list[dict]:
@@ -267,6 +451,13 @@ async def one_tick(
     world = compact_world(state, bus.actor)
     messages = trainer_messages(prompt, world)
     tool_calls = await collect_tool_calls(llm, messages, MAX_TOOLS)
+    tool_calls = merge_instinct(
+        tool_calls,
+        state,
+        bus.actor,
+        allowed_skills=allowed_skills,
+        default_skill=default_skill,
+    )
     sent: list[dict] = []
     mids: list[str] = []
     facing = bus.actor_facing()

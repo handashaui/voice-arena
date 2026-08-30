@@ -25,24 +25,33 @@ def check(cond, msg):
 
 
 def test_map_files():
-    for name in ("pixel-battlefield.png", "pixel-arena.jpg", "pixel-battlefield.jpg"):
-        p = KEYED / name
-        check(p.is_file() and p.stat().st_size > 1000, f"missing arena art {p}")
-    print("ok arena art files")
+    bowl = ROOT / "docs" / "design" / "arena" / "layout-f-bowl.jpg"
+    check(bowl.is_file() and bowl.stat().st_size > 1000, f"missing locked F bowl {bowl}")
+    poster = ROOT / "docs" / "design" / "boot" / "hey-kitsu.jpg"
+    check(poster.is_file() and poster.stat().st_size > 1000, f"missing poster {poster}")
+    for name in ("fox-idle.png", "owl-idle.png", "weasel-idle.png"):
+        p = ROOT / "docs" / "design" / "select" / name
+        check(p.is_file() and p.stat().st_size > 1000, f"missing select art {p}")
+    print("ok arena / poster / select art files")
 
 
 def test_world_loads_map():
     src = WORLD.read_text(encoding="utf-8")
     check("func _build_arena" in src, "_build_arena missing")
     check("func _load_arena_map" in src, "_load_arena_map missing")
-    check("pixel-battlefield.png" in src, "pixel-battlefield.png not in world.gd")
-    check("pixel-arena.jpg" in src, "pixel-arena.jpg not in world.gd")
+    check("layout-f-bowl.jpg" in src, "layout-f-bowl.jpg not in world.gd")
+    check("boot_flow.gd" in src or "BootFlow" in src, "boot flow missing")
     check('spr.name = "ArenaMap"' in src or 'name = "ArenaMap"' in src, "ArenaMap node missing")
     check("ImageTexture.create_from_image" in src, "ImageTexture path missing")
-    # Map path must be a texture, not ColorRect-only.
+    check("Camera2D" in src, "3/4 camera missing")
     load_fn = src.split("func _load_arena_map", 1)[1].split("func ", 1)[0]
     check("ColorRect" not in load_fn, "arena map loader should not be ColorRect")
-    check("pixel-battlefield.png" in load_fn and "pixel-arena.jpg" in load_fn, load_fn)
+    check("layout-f-bowl.jpg" in load_fn, load_fn)
+    check((ROOT / "game" / "boot_flow.gd").is_file(), "game/boot_flow.gd missing")
+    boot = (ROOT / "game" / "boot_flow.gd").read_text(encoding="utf-8")
+    check("Hey Kitsu" in boot or "hey-kitsu" in boot, "poster lock missing")
+    check("Kitsu" in boot, "fox display name Kitsu missing")
+    check("出战" in boot, "select 出战 missing")
     print("ok world.gd arena map load path")
 
 
@@ -131,7 +140,7 @@ def test_headless_arena_map():
             "headless boot did not load arena map texture:\n" + err_acc[-2000:],
         )
         check(
-            "pixel-arena.jpg" in err_acc or "pixel-battlefield" in err_acc,
+            "layout-f-bowl.jpg" in err_acc or "pixel-arena.jpg" in err_acc or "pixel-battlefield" in err_acc,
             "arena map path missing from log:\n" + err_acc[-2000:],
         )
         print("ok headless arena map")
@@ -145,6 +154,15 @@ def test_headless_arena_map():
                 proc.wait(timeout=2)
 
 
+def test_play_watches_game_pid():
+    src = PLAY.read_text(encoding="utf-8")
+    check("--watch-pid" in src, "play.sh should pass --watch-pid to the controller")
+    run_py = (ROOT / "runtime" / "loop.py").read_text(encoding="utf-8")
+    check("watch-pid" in run_py or "watch_pid" in run_py, "controller missing --watch-pid")
+    check("watch_pid_until_dead" in run_py, "pid watcher missing")
+    print("ok play.sh watches Godot pid")
+
+
 def main():
     if not os.access(PLAY, os.X_OK):
         PLAY.chmod(PLAY.stat().st_mode | 0o111)
@@ -152,6 +170,7 @@ def main():
     test_world_loads_map()
     test_play_help()
     test_play_check()
+    test_play_watches_game_pid()
     test_headless_arena_map()
     print("all play tests passed")
 

@@ -44,12 +44,13 @@ The driver completes hello, reads a 20 Hz `state`, sends `move` / `stop` / `char
 
 ## Scene
 
-1280x720 arena, top-left origin, +y down, pixels.
+1280x720 arena, top-left origin, +y down, pixels. Camera is 3/4 (the locked F bowl painting), not a flat top-down ColorRect.
 `c1` fire-fox at (200, 360), `e1` ice-wolf at (980, 360).
-Feel numbers (move 200 px/s, fireball 400 px/s, jump cap 120 px): `docs/params.md`.
-Arena floor loads `docs/design/concept-art/keyed/pixel-arena.jpg` (fallbacks: `pixel-battlefield.png` / `.jpg`).
-Walk/idle cycles load as `pixel-fox-walk-00.png` / `pixel-wolf-walk-00.png` (see `docs/design/locomotion.md`).
+Feel numbers (move 200 px/s, burst 140 px, fireball 400 px/s, hop cap 120 px): `docs/params.md`.
+Arena floor loads `docs/design/arena/layout-f-bowl.jpg`.
+Windowed boot: poster `docs/design/boot/hey-kitsu.jpg` then C 环形 select; 出战 binds `hello.persona`. Headless skips boot.
+Walk/idle/cast cycles load as `pixel-fox-walk-00.png` / `pixel-wolf-walk-00.png` and are trimmed to the opaque silhouette so the clip actually swaps (see `docs/design/locomotion.md`).
 Locomotion presentation is `locomotion.gd` (shadow, gait bob, clip swap). Headless: `tools/test_locomotion.sh`.
 `--loco-demo` walks both creatures for a few seconds then quits (captain-facing recording).
-Creature placeholders come from the same keyed dir (magenta fringe keyed in `chroma_key.gdshader`).
+Creature placeholders come from the keyed dir (magenta fringe keyed in `chroma_key.gdshader`).
 Production pixel textures are a later pass.

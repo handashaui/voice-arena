@@ -8,6 +8,7 @@ const VERBS := ["move", "stop", "charge", "rest", "cast"]
 const DEFAULT_PERSONA := "fox"
 const _CreatureGD := preload("res://creature.gd")
 const _ProjectileGD := preload("res://projectile.gd")
+const _BootFlowGD := preload("res://boot_flow.gd")
 const PROJ_DEFAULTS := {
 	"speed": 400.0,
 	"damage": 16.0,
@@ -39,6 +40,9 @@ var _hud: Label
 var _last_dt := 1.0 / 60.0
 var _windups: Array = []
 var _loco_demo := false
+var match_live := true
+var _boot: Node
+var _player_persona := DEFAULT_PERSONA
 
 
 func _ready() -> void:
@@ -54,6 +58,7 @@ func _ready() -> void:
 	bus = $Bus
 	bus.start(self)
 	_build_hud()
+	_maybe_boot()
 	if _loco_demo:
 		_start_loco_demo()
 
@@ -79,8 +84,13 @@ func _build_arena() -> void:
 		spr.position = Vector2.ZERO
 		spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		var sz := tex.get_size()
+		# F bowl is already a 1280x720 3/4 painting. Do not squash a different
+		# aspect onto a flat top-down board.
 		if sz.x > 0.0 and sz.y > 0.0:
-			spr.scale = Vector2(ARENA_W / sz.x, ARENA_H / sz.y)
+			if abs(sz.x - ARENA_W) < 2.0 and abs(sz.y - ARENA_H) < 2.0:
+				spr.scale = Vector2.ONE
+			else:
+				spr.scale = Vector2(ARENA_W / sz.x, ARENA_H / sz.y)
 		spr.z_index = -10
 		add_child(spr)
 	else:
@@ -98,6 +108,13 @@ func _build_arena() -> void:
 		floor.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		floor.z_index = -9
 		add_child(floor)
+	var cam := Camera2D.new()
+	cam.name = "ArenaCam"
+	cam.enabled = true
+	cam.position = Vector2(ARENA_W * 0.5, ARENA_H * 0.5)
+	cam.ignore_rotation = true
+	add_child(cam)
+	cam.make_current()
 	walls = [
 		{"id": "wall-n", "pos": Vector2(640, 8), "size": Vector2(1280, 16), "facing": Vector2(0, 1)},
 		{"id": "wall-s", "pos": Vector2(640, 712), "size": Vector2(1280, 16), "facing": Vector2(0, -1)},
@@ -173,23 +190,29 @@ func _load_personas() -> void:
 		}
 
 
-func _repo_art_dir() -> String:
+func _repo_root() -> String:
 	var game_dir := ProjectSettings.globalize_path("res://").rstrip("/")
-	return game_dir.get_base_dir().path_join("docs/design/concept-art/keyed")
+	return game_dir.get_base_dir()
+
+
+func _repo_art_dir() -> String:
+	return _repo_root().path_join("docs/design/concept-art/keyed")
+
+
+func _design_dir() -> String:
+	return _repo_root().path_join("docs/design")
 
 
 func _load_arena_map() -> Texture2D:
-	# Empty floor first: pixel-battlefield.png is a composition mock that already
-	# paints the fox, wolf, and fireball. Live sprites spawn on top of this floor.
-	var d := _repo_art_dir()
+	# Locked v1 floor is F 3/4 bowl (water / empty stands / curved south).
 	var names := [
-		"pixel-arena.jpg",
-		"pixel-battlefield.png",
-		"pixel-battlefield.jpg",
-		"pixel-battlefield-small.jpg",
+		_design_dir().path_join("arena/layout-f-bowl.jpg"),
+		_repo_art_dir().path_join("pixel-arena.jpg"),
+		_repo_art_dir().path_join("pixel-battlefield.png"),
+		_repo_art_dir().path_join("pixel-battlefield.jpg"),
+		_repo_art_dir().path_join("pixel-battlefield-small.jpg"),
 	]
-	for name in names:
-		var path: String = d.path_join(name)
+	for path in names:
 		if not FileAccess.file_exists(path):
 			continue
 		var img := Image.new()
@@ -199,6 +222,42 @@ func _load_arena_map() -> Texture2D:
 		printerr("va-bus: arena map %s %dx%d" % [path, img.get_width(), img.get_height()])
 		return ImageTexture.create_from_image(img)
 	return null
+
+
+func _want_boot() -> bool:
+	if DisplayServer.get_name() == "headless":
+		return false
+	if str(OS.get_environment("VA_SKIP_BOOT")) in ["1", "true", "yes"]:
+		return false
+	for a in OS.get_cmdline_user_args():
+		var s := str(a)
+		if s == "--skip-boot" or s == "--loco-demo":
+			return false
+	return true
+
+
+func _maybe_boot() -> void:
+	if not _want_boot():
+		match_live = true
+		return
+	match_live = false
+	_boot = _BootFlowGD.new()
+	if _boot.has_method("configure"):
+		_boot.configure(self)
+	_boot.match_start.connect(_on_match_start)
+	add_child(_boot)
+	if _hud:
+		_hud.text = "Hey Kitsu!"
+
+
+func _on_match_start(persona_id: String) -> void:
+	var pid: String = persona_id if personas.has(persona_id) else DEFAULT_PERSONA
+	_player_persona = pid
+	bind_persona("c1", pid)
+	match_live = true
+	if _hud:
+		_hud.text = "va-bus v1  persona=%s" % pid
+	printerr("va-bus: match start persona=%s" % pid)
 
 
 func _load_art() -> void:
@@ -264,9 +323,46 @@ func _load_tex(path: String, fallback: Color) -> Texture2D:
 	if FileAccess.file_exists(path):
 		var img := Image.new()
 		if img.load(path) == OK:
+			img = _trim_sprite(img)
 			return ImageTexture.create_from_image(img)
 	printerr("va-bus: placeholder texture for %s" % path)
 	return _blob(fallback, 48)
+
+
+func _trim_sprite(img: Image) -> Image:
+	if img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	var w := img.get_width()
+	var h := img.get_height()
+	var minx := w
+	var miny := h
+	var maxx := -1
+	var maxy := -1
+	for y in h:
+		for x in w:
+			var c := img.get_pixel(x, y)
+			if c.a < 0.08:
+				continue
+			if c.r < 0.04 and c.g < 0.04 and c.b < 0.04:
+				continue
+			if c.r > 0.55 and c.b > 0.55 and c.g < 0.42:
+				continue
+			if x < minx:
+				minx = x
+			if y < miny:
+				miny = y
+			if x > maxx:
+				maxx = x
+			if y > maxy:
+				maxy = y
+	if maxx < minx:
+		return img
+	var pad := 2
+	minx = maxi(0, minx - pad)
+	miny = maxi(0, miny - pad)
+	maxx = mini(w - 1, maxx + pad)
+	maxy = mini(h - 1, maxy + pad)
+	return img.get_region(Rect2i(minx, miny, maxx - minx + 1, maxy - miny + 1))
 
 
 func _blob(color: Color, size: int) -> Texture2D:
@@ -366,6 +462,8 @@ func apply_speech(payload: Dictionary) -> void:
 
 
 func apply_action(payload: Dictionary, bound_actor: String) -> Dictionary:
+	if not match_live:
+		return _ack(false, str(payload.get("verb", "")), _as_int(payload.get("epoch", 0)), bound_actor, "busy", "boot")
 	if bound_actor == "":
 		return _ack(false, str(payload.get("verb", "")), _as_int(payload.get("epoch", 0)), bound_actor, "not_bound", "action before hello_ok")
 	if typeof(payload) != TYPE_DICTIONARY:

@@ -93,6 +93,12 @@ def parse_args(argv=None):
         default=None,
         help="override 音色: fox-female, 噜妹, female/male, or a Fish reference_id",
     )
+    p.add_argument(
+        "--watch-pid",
+        type=int,
+        default=0,
+        help="exit (and close the mic) when this pid dies, e.g. the Godot window",
+    )
     args = p.parse_args(argv)
     stack = apply_cli_overrides(
         load_stack(args.stack),
@@ -107,6 +113,22 @@ def parse_args(argv=None):
 
 def stub_cmd() -> list[str]:
     return [sys.executable, str(ROOT / "tools" / "stub_bus.py"), "--stdio"]
+
+
+def pid_is_alive(pid: int) -> bool:
+    if not pid or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+async def watch_pid_until_dead(pid: int, interval: float = 0.2):
+    """Return when pid is gone. Used so closing the Godot window stops the controller."""
+    while pid_is_alive(pid):
+        await asyncio.sleep(interval)
 
 
 def godot_cmd(godot: str | None) -> list[str]:
@@ -259,6 +281,7 @@ async def run(args):
     t0 = time.monotonic()
     mic = None
     tts_voice = None
+    stop = asyncio.Event()
     if not args.no_tts:
         from tts import voice_key_for_persona
         if args.voice:
@@ -316,7 +339,10 @@ async def run(args):
         from mic import Mic
         from vad import Vad
 
-        vad, asr = Vad(), Asr()
+        from mic import capture_for_vad
+        from tts import voice_key_for_persona
+
+        vad, asr = Vad(args.stack_cfg), Asr()
         mic = Mic()
         mic.start()
         in_speech = False
@@ -324,31 +350,71 @@ async def run(args):
         preroll: deque = deque(maxlen=preroll_n)
         log_fn("mic open, listening")
 
-        async for frame in mic.frames():
-            for event in vad.feed(frame):
-                if event == "speech_start":
-                    in_speech = True
-                    epoch += 1
-                    log_fn("speech_start")
-                    if reply_task and not reply_task.done():
-                        reply_task.cancel()
-                    mic.stop_playing()
-                    await asr.start()
-                    for old in preroll:
-                        await asr.feed(old)
-                    preroll.clear()
-                elif event == "speech_end":
-                    in_speech = False
-                    log_fn("speech_end")
-                    text = await asr.finish()
-                    log_fn(f"player: {text}")
-                    if text:
-                        reply_task = asyncio.create_task(reply(epoch, text))
-                        reply_task.add_done_callback(report_reply_error)
-            if in_speech:
-                await asr.feed(frame)
-            else:
-                preroll.append(frame)
+        async def die_with_game():
+            pid = int(getattr(args, "watch_pid", 0) or 0)
+            if pid <= 0:
+                return
+            await watch_pid_until_dead(pid)
+            log_fn(f"game pid {pid} gone, closing mic")
+            stop.set()
+
+        watcher = asyncio.create_task(die_with_game())
+
+        async def follow_persona():
+            nonlocal script, llm, tts_voice
+            me = None
+            for e in (bus.latest_state or {}).get("entities") or []:
+                if e.get("id") == bus.actor and e.get("type") == "creature":
+                    me = e
+                    break
+            pid = str((me or {}).get("persona") or "")
+            if not pid or pid == script.persona_id:
+                return
+            log_fn(f"persona {script.persona_id} -> {pid}")
+            script = Script(pid)
+            if not args.fake_llm:
+                await llm.aclose()
+                llm = Llm(tools=tools_for_persona(pid))
+            if not args.no_tts:
+                tts_voice = voice_key_for_persona(pid)
+
+        try:
+            async for frame in mic.frames():
+                if stop.is_set():
+                    break
+                await follow_persona()
+                playing = mic.is_playing()
+                gated = capture_for_vad(frame, playing)
+                if playing:
+                    # TTS on the duplex stream. Do not VAD / barge-in on loudspeaker echo.
+                    continue
+                for event in vad.feed(gated):
+                    if event == "speech_start":
+                        in_speech = True
+                        epoch += 1
+                        log_fn("speech_start")
+                        if reply_task and not reply_task.done():
+                            reply_task.cancel()
+                        mic.stop_playing()
+                        await asr.start()
+                        for old in preroll:
+                            await asr.feed(old)
+                        preroll.clear()
+                    elif event == "speech_end":
+                        in_speech = False
+                        log_fn("speech_end")
+                        text = await asr.finish()
+                        log_fn(f"player: {text}")
+                        if text:
+                            reply_task = asyncio.create_task(reply(epoch, text))
+                            reply_task.add_done_callback(report_reply_error)
+                if in_speech:
+                    await asr.feed(gated)
+                else:
+                    preroll.append(gated)
+        finally:
+            watcher.cancel()
+            await asyncio.gather(watcher, return_exceptions=True)
     finally:
         if reply_task and not reply_task.done():
             reply_task.cancel()

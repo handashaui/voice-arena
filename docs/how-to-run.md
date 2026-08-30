@@ -19,7 +19,9 @@ tools/play.sh --stack fast
 
 The window is the game server (`ws://127.0.0.1:9080`).
 Microphone, VAD, ASR, LLM, and TTS live in the controller, not in Godot.
+Windowed boot is poster (Hey Kitsu!) then C 环形 select, then the F 3/4 bowl arena.
 Speak after the line `mic open, listening`.
+Closing the Godot window stops the controller and releases the mic (`--watch-pid`).
 `tools/play.sh` creates `.venv` if needed, imports `game/.godot` on first open, and will not spawn a second Godot if port 9080 is already this game.
 
 Dry check of the two-process contract (no window, no mic):

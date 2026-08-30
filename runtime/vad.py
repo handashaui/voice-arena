@@ -6,17 +6,31 @@ RATE = 16000
 WINDOW = 512
 WINDOW_MS = WINDOW * 1000 / RATE
 ACTIVE_MS = 100
-SILENCE_MS = 300
+SILENCE_MS = 900
 ON_PROB = 0.7
 
 
+def vad_config(stack: dict | None = None) -> dict:
+    cfg = (stack or {}).get("vad") if isinstance(stack, dict) else None
+    cfg = cfg if isinstance(cfg, dict) else {}
+    return {
+        "active_ms": float(cfg.get("active_ms", ACTIVE_MS)),
+        "silence_ms": float(cfg.get("silence_ms", SILENCE_MS)),
+        "on_prob": float(cfg.get("on_prob", ON_PROB)),
+    }
+
+
 class Vad:
-    def __init__(self):
-        self._model = load_silero_vad()
+    def __init__(self, stack: dict | None = None, model=None, silence_ms: float | None = None):
+        cfg = vad_config(stack)
+        self._model = model if model is not None else load_silero_vad()
         self._buf = np.empty(0, dtype=np.int16)
         self._speaking = False
         self._active_ms = 0.0
         self._silence_ms = 0.0
+        self.active_ms = float(cfg["active_ms"])
+        self.silence_ms = float(silence_ms if silence_ms is not None else cfg["silence_ms"])
+        self.on_prob = float(cfg["on_prob"])
 
     def feed(self, pcm: np.ndarray) -> list[str]:
         """缓存音频，攒满一个 VAD 窗口后执行检测。
@@ -36,20 +50,20 @@ class Vad:
 
     def _step(self, prob: float) -> list[str]:
         if not self._speaking:
-            if prob > ON_PROB:
+            if prob > self.on_prob:
                 self._active_ms += WINDOW_MS
             else:
                 self._active_ms = 0.0
 
-            if self._active_ms >= ACTIVE_MS:
+            if self._active_ms >= self.active_ms:
                 self._speaking = True
                 self._active_ms, self._silence_ms = 0.0, 0.0
                 return ["speech_start"]
             return []
 
-        if prob < ON_PROB:
+        if prob < self.on_prob:
             self._silence_ms += WINDOW_MS
-            if self._silence_ms >= SILENCE_MS:
+            if self._silence_ms >= self.silence_ms:
                 self._speaking = False
                 self._active_ms, self._silence_ms = 0.0, 0.0
                 return ["speech_end"]

@@ -44,9 +44,13 @@ Same fire-fox drawn four ways so the pick was about drawing language, not charac
 | --- | --- |
 | 火球 fireball | `concept-art/raw/pixel-fireball.png` |
 | 敌方冰狼 ice-wolf | `concept-art/raw/pixel-enemy.png` |
-| 竞技场 arena | `concept-art/raw/pixel-arena.png` |
+| 竞技场 arena (old courtyard, fallback) | `concept-art/raw/pixel-arena.png` |
 | Battlefield mock (large) | `concept-art/keyed/pixel-battlefield.png` |
 | Battlefield mock (per scale note) | `concept-art/keyed/pixel-battlefield-small.jpg` |
+| Locked v1 floor (F 3/4 bowl) | `arena/layout-f-bowl.jpg` |
+| F bowl overlay / scale | `arena/layout-f-bowl-overlay.jpg`, `arena/layout-f-bowl-scale.jpg` |
+| Title poster (Hey Kitsu!) | `boot/hey-kitsu.jpg` |
+| Select portraits | `select/fox-idle.png`, `owl-idle.png`, `weasel-idle.png` |
 
 ## Still needed for production
 

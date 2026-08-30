@@ -15,8 +15,12 @@ TTS voices: `contracts/voices.json`.
 TTS uses `persona_default` in `contracts/voices.json`; unknown persona falls back to fox.
 v1 includes both transports: stdio (NDJSON, logs on stderr) and websocket (one JSON text frame per object).
 Do not invent new message types for new skills; add a row to `skills.json` and keep using `verb: "cast"`.
-Playable characters are rows in `personas.json`, not new verbs or a select UI.
+Playable characters are rows in `personas.json`.
+Windowed play boots poster (`docs/design/boot/hey-kitsu.jpg`) then C 环形 select (`game/boot_flow.gd`); 出战 binds that id as `hello.persona` onto `c1`. Fox display name is **Kitsu**. Headless / `--skip-boot` skips the overlay.
 v1 default is wait-for-orders: idle until the player commands; no autonomous move/cast or rambling self-talk.
+Voice `move` `dx,dy` is a short burst (`MOVE_BURST_PX` 140); mostly `-y` on a jumper is a hop (`JUMP_HEIGHT_MAX` 120), not a run to the north wall.
+Closing the Godot window must stop `tools/run.py` (`--watch-pid`) and release the mic.
+TTS plays on the same duplex stream as capture: mute/ignore mic frames while playing; VAD end-silence is 900 ms.
 
 ## How to run
 
@@ -33,7 +37,8 @@ Launch: `.venv/bin/python tools/run.py --bus ws` or `--bus stdio`.
 `--stack current|fast` loads `configs/stacks/` (default `current`).
 Captain play: `tools/play.sh --stack current` or `--stack fast`.
 `tools/play.sh --check` dry-checks the two-process contract and arena map load.
-Swap map: `docs/techstack.md`. Live probe: `.venv/bin/python tools/probe_stack.py --stack fast`.
+Arena floor is locked F 3/4 bowl `docs/design/arena/layout-f-bowl.jpg` (overlay/scale next to it).
+Swap stack: `docs/techstack.md`. Live probe: `.venv/bin/python tools/probe_stack.py --stack fast`.
 Each persona has one female and one male voice under `persona_voices` (声优 character-acting, not photoreal).
 Stdio spawn uses `tools/run_game.sh`, so Godot 4.7.2 need not be on `PATH`.
 `--stub` talks to `tools/stub_bus.py` instead of Godot.
