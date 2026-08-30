@@ -13,6 +13,15 @@ The Python controller loads `contracts/tools.json`.
 v1 includes both transports: stdio (NDJSON, logs on stderr) and websocket (one JSON text frame per object).
 Do not invent new message types for new skills; add a row to `skills.json` and keep using `verb: "cast"`.
 
+## runtime (Python controller)
+
+Launch: `python tools/run.py --bus ws` or `--bus stdio`.
+`--stub` talks to `tools/stub_bus.py` instead of Godot.
+Gateway key is `ANTHROPIC_AUTH_TOKEN` from `~/.claude/settings.json` (LiteLLM); do not read other projects' `.env`.
+A leftover `HTTP_PROXY` makes LiteLLM/ASR/TTS `ConnectTimeout`; `loop.py` adds `*.telos-agent.com` to `NO_PROXY`.
+VAD/ASR/LLM/TTS are ported from UserSimulator. LLM must parse `delta.tool_calls[].function.name` / `.arguments`.
+Contract tests: `python tools/test_controller.py`.
+
 ## Maintaining this file
 
 Keep this file for knowledge useful to almost every future agent session in this project.

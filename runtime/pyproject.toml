@@ -1,0 +1,16 @@
+[project]
+name = "voice-arena-runtime"
+version = "0.1.0"
+description = "voice-arena Python controller (ported from UserSimulator)"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.28.1",
+    "numpy>=2.5.2",
+    "openai>=3.3.1",
+    "ormsgpack>=1.12.2",
+    "silero-vad>=6.2.1",
+    "soxr>=1.1.0",
+    "sounddevice>=0.5.1",
+    "volcengine-audio==0.2.4",
+    "websockets>=17.0.1",
+]

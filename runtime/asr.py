@@ -1,0 +1,131 @@
+import asyncio
+import os
+import sys
+
+import numpy as np
+import websockets
+from volcengine_audio import (
+    STTAudioFormatV3,
+    STTResultType,
+    VolcengineAsrFunctionsV3,
+    VolcengineAsrRequestV3,
+)
+
+RATE = 16000
+URL = "wss://litellm.telos-agent.com/doubao/asr/sauc/bigmodel_async"
+MODEL = "volcengine/doubao-asr-sauc-2.0"
+
+
+def _definite_text(result: dict) -> str:
+    """从一条 SAUC 响应里抠出已定稿(definite)的文本。"""
+    message = result.get("message")
+    payload = message if isinstance(message, dict) else result
+    inner = payload.get("result")
+    if not isinstance(inner, dict):
+        return ""
+    utterances = inner.get("utterances")
+    if isinstance(utterances, list):
+        parts = []
+        for u in utterances:
+            if isinstance(u, dict) and u.get("definite"):
+                text = str(u.get("text") or "").strip()
+                parts.append(text)
+        joined = " ".join(p for p in parts if p).strip()
+        if joined:
+            return joined
+    if result.get("is_last_package"):
+        return str(inner.get("text") or "").strip()
+    return ""
+
+
+class Asr:
+    def __init__(self):
+        self._ws = None
+        self._seq = 0
+        self._reader: asyncio.Task | None = None
+
+    async def start(self):
+        """建立 ASR WebSocket 并发送初始化请求。"""
+        request = VolcengineAsrRequestV3(
+            audio=VolcengineAsrRequestV3.Audio(
+                format=STTAudioFormatV3.pcm, rate=RATE, language="zh-CN"
+            ),
+            request=VolcengineAsrRequestV3.Request(
+                model_name="bigmodel",
+                enable_itn=True,
+                enable_punc=True,
+                show_utterances=True,
+                result_type=STTResultType.single,
+            ),
+        )
+        self._ws = await websockets.connect(
+            f"{URL}?model={MODEL}",
+            additional_headers={
+                "Authorization": f"Bearer {os.environ['LITELLM_API_KEY']}"
+            },
+            open_timeout=8,
+        )
+
+        self._seq = 1
+
+        await self._ws.send(
+            VolcengineAsrFunctionsV3.generate_asr_full_client_request(
+                sequence=self._seq,
+                request_params=request.model_dump(exclude_none=True),
+                compression=True,
+            )
+        )
+        self._reader = asyncio.create_task(self._collect())
+
+    async def feed(self, pcm: np.ndarray):
+        """把说话期间收到的一帧 PCM 发送给 ASR。"""
+        self._seq += 1
+        await self._ws.send(
+            VolcengineAsrFunctionsV3.generate_asr_audio_only_request(
+                sequence=self._seq, audio=pcm.astype(np.int16).tobytes()
+            )
+        )
+
+    async def finish(self) -> str:
+        """发送空包结束本轮识别，并等待最终文本。"""
+        self._seq += 1
+        await self._ws.send(
+            VolcengineAsrFunctionsV3.generate_asr_audio_only_request(
+                sequence=self._seq,
+                audio=b"",
+            )
+        )
+        try:
+            return await asyncio.wait_for(self._reader, timeout=10)
+        finally:
+            await self._ws.close()
+            self._ws, self._reader = None, None
+
+    async def abort(self):
+        """关闭当前 ASR 连接并放弃未完成的识别结果。"""
+        reader, ws = self._reader, self._ws
+        self._ws, self._reader = None, None
+        if reader:
+            reader.cancel()
+            await asyncio.gather(reader, return_exceptions=True)
+        if ws:
+            await ws.close()
+
+    async def _collect(self) -> str:
+        """持续读取 ASR 响应，并合并已经定稿的文本。"""
+        texts: list[str] = []
+        async for message in self._ws:
+            try:
+                result = VolcengineAsrFunctionsV3.parse_response(message)
+            except Exception:
+                continue
+            if not isinstance(result, dict):
+                continue
+            text = _definite_text(result)
+            if text:
+                texts.append(text)
+                print(f"[asr] partial: {text}", file=sys.stderr, flush=True)
+            if result.get("is_last_package"):
+                break
+
+        return " ".join(dict.fromkeys(texts)).strip()

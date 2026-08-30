@@ -1,0 +1,294 @@
+"""Speech-to-action loop: mic -> VAD -> ASR -> LLM -> TTS + va-bus actions."""
+
+import argparse
+import asyncio
+import json
+import os
+import sys
+import time
+from collections import deque
+from contextlib import aclosing
+from pathlib import Path
+
+from bus import ROOT, Bus, bind_tool_call, log
+from llm import FakeLlm, Llm
+from script import Script, compact_world
+
+PREROLL_FRAMES = 30
+_FLUSH_CHARS = "。！？!?；;\n"
+_FIRST_FLUSH_CHARS = _FLUSH_CHARS + "，,、"
+MIN_FLUSH_CHARS = 6
+MAX_PENDING_CHARS = 30
+
+
+def bypass_gateway_proxy():
+    """LiteLLM/ASR/TTS are on *.telos-agent.com; a leftover HTTP_PROXY times out via squid."""
+    extra = "localhost,127.0.0.1,.telos-agent.com,litellm.telos-agent.com"
+    cur = os.environ.get("NO_PROXY") or os.environ.get("no_proxy") or ""
+    parts = {p.strip() for p in cur.split(",") if p.strip()}
+    parts.update(extra.split(","))
+    joined = ",".join(sorted(parts))
+    os.environ["NO_PROXY"] = joined
+    os.environ["no_proxy"] = joined
+
+
+def load_gateway_key():
+    """LITELLM_API_KEY, else ANTHROPIC_AUTH_TOKEN from env or ~/.claude/settings.json."""
+    key = os.environ.get("LITELLM_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")
+    if not key:
+        settings = Path.home() / ".claude" / "settings.json"
+        if settings.is_file():
+            data = json.loads(settings.read_text(encoding="utf-8"))
+            key = (data.get("env") or {}).get("ANTHROPIC_AUTH_TOKEN")
+    if not key:
+        raise SystemExit("missing ANTHROPIC_AUTH_TOKEN / LITELLM_API_KEY")
+    os.environ["LITELLM_API_KEY"] = key
+    os.environ.setdefault("ANTHROPIC_AUTH_TOKEN", key)
+
+
+def parse_args(argv=None):
+    p = argparse.ArgumentParser(description="voice-arena controller")
+    p.add_argument("--bus", choices=("stdio", "ws"), default="ws")
+    p.add_argument("--url", default=None, help="websocket url, default ws://127.0.0.1:9080")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=9080)
+    p.add_argument("--actor", default="c1")
+    p.add_argument("--godot", default="godot")
+    p.add_argument("--stub", action="store_true", help="talk to tools/stub_bus.py instead of Godot")
+    p.add_argument("--text", default=None, help="inject one spoken command, skip mic/VAD/ASR")
+    p.add_argument("--no-tts", action="store_true")
+    p.add_argument("--fake-llm", action="store_true")
+    return p.parse_args(argv)
+
+
+def stub_cmd() -> list[str]:
+    return [sys.executable, str(ROOT / "tools" / "stub_bus.py"), "--stdio"]
+
+
+def godot_cmd(godot: str) -> list[str]:
+    return [godot, "--path", str(ROOT / "game"), "--", "--bus=stdio"]
+
+
+async def play_turn(bus: Bus, stream, my_epoch: int, epoch_get, play_pcm, use_tts: bool, log_fn):
+    """One LLM turn: content -> speech (+ TTS), tool_calls -> action. Epoch-gated."""
+    session = None
+    started = None
+    if use_tts:
+        from tts import TtsSession
+        session = TtsSession()
+        started = asyncio.create_task(session.start())
+
+    reply_text = ""
+    segment = ""
+
+    async def feed_llm():
+        nonlocal reply_text, segment
+        pending = 0
+        first_segment = True
+        async with aclosing(stream) as deltas:
+            async for delta in deltas:
+                if my_epoch != epoch_get():
+                    return
+                if isinstance(delta, str):
+                    if not reply_text:
+                        log_fn("llm_first")
+                    reply_text += delta
+                    segment += delta
+                    pending += len(delta)
+                    if session is not None:
+                        await started
+                        await session.feed(delta)
+                    boundary = _FIRST_FLUSH_CHARS if first_segment else _FLUSH_CHARS
+                    hit = any(ch in boundary for ch in delta)
+                    if (hit and (first_segment or pending >= MIN_FLUSH_CHARS)) or pending >= MAX_PENDING_CHARS:
+                        if session is not None:
+                            await session.flush()
+                        if my_epoch == epoch_get() and segment.strip():
+                            await bus.send_speech(segment, my_epoch)
+                        first_segment = False
+                        pending = 0
+                        segment = ""
+                elif isinstance(delta, dict) and delta.get("name"):
+                    if my_epoch != epoch_get():
+                        return
+                    payload = bind_tool_call(
+                        delta["name"],
+                        delta.get("arguments") or {},
+                        my_epoch,
+                        bus.actor,
+                        bus.actor_facing(),
+                    )
+                    if payload:
+                        await bus.send_action(payload)
+                        log_fn(f"action {payload.get('verb')} epoch={my_epoch}")
+        if session is not None:
+            await started
+            await session.finish()
+        if my_epoch == epoch_get() and segment.strip():
+            await bus.send_speech(segment, my_epoch)
+            segment = ""
+
+    feeder = asyncio.create_task(feed_llm())
+
+    def abort_on_feeder_error(task: asyncio.Task):
+        if session is not None and (not task.cancelled()) and task.exception():
+            asyncio.get_running_loop().create_task(session.abort())
+
+    feeder.add_done_callback(abort_on_feeder_error)
+
+    try:
+        if session is not None:
+            await started
+            first_audio = True
+            async with aclosing(session.audio()) as audio:
+                async for pcm in audio:
+                    if my_epoch != epoch_get():
+                        log_fn("stale")
+                        return reply_text
+                    if first_audio:
+                        log_fn("tts_first")
+                        first_audio = False
+                    if play_pcm is not None:
+                        await play_pcm(pcm)
+            await feeder
+            if first_audio and reply_text:
+                raise RuntimeError("TTS returned no audio")
+        else:
+            await feeder
+    finally:
+        for task in (feeder, started):
+            if task is not None:
+                task.cancel()
+        await asyncio.gather(*(t for t in (feeder, started) if t is not None), return_exceptions=True)
+        if session is not None:
+            await session.abort()
+
+    return reply_text
+
+
+async def run(args):
+    bypass_gateway_proxy()
+    need_gateway = not (args.fake_llm and args.no_tts and args.text is not None)
+    if need_gateway:
+        load_gateway_key()
+
+    url = args.url or f"ws://{args.host}:{args.port}"
+    stub_proc = None
+    if args.bus == "stdio":
+        spawn = stub_cmd() if args.stub else godot_cmd(args.godot)
+        bus = Bus("stdio", spawn=spawn, actor=args.actor)
+    else:
+        if args.stub:
+            stub_proc = await asyncio.create_subprocess_exec(
+                sys.executable,
+                str(ROOT / "tools" / "stub_bus.py"),
+                "--ws",
+                "--host",
+                args.host,
+                "--port",
+                str(args.port),
+            )
+            await asyncio.sleep(0.15)
+        bus = Bus("ws", url=url, actor=args.actor)
+
+    script = Script()
+    llm = FakeLlm() if args.fake_llm else Llm()
+    epoch = 0
+    t0 = time.monotonic()
+    mic = None
+
+    def epoch_get():
+        return epoch
+
+    def log_fn(msg):
+        log(f"[{time.monotonic() - t0:7.2f}s] [e{epoch}] {msg}")
+
+    reply_task: asyncio.Task | None = None
+
+    async def reply(my_epoch: int, user_text: str):
+        script.player_said(user_text, compact_world(bus.latest_state, bus.actor))
+        stream = llm.stream(script.messages())
+        play_pcm = None
+        if mic is not None:
+            play_pcm = mic.send
+        text = await play_turn(
+            bus, stream, my_epoch, epoch_get, play_pcm, use_tts=not args.no_tts, log_fn=log_fn
+        )
+        if text:
+            script.me_said(text)
+            log_fn(f"me: {text}")
+
+    def report_reply_error(task: asyncio.Task):
+        if task.cancelled():
+            return
+        error = task.exception()
+        if error:
+            log_fn(f"reply failed: {error}")
+
+    try:
+        await bus.start()
+        if args.text is not None:
+            epoch += 1
+            log_fn(f"text: {args.text}")
+            await reply(epoch, args.text)
+            return
+
+        from asr import Asr
+        from mic import Mic
+        from vad import Vad
+
+        vad, asr = Vad(), Asr()
+        mic = Mic()
+        mic.start()
+        in_speech = False
+        preroll: deque = deque(maxlen=PREROLL_FRAMES)
+        log_fn("mic open, listening")
+
+        async for frame in mic.frames():
+            for event in vad.feed(frame):
+                if event == "speech_start":
+                    in_speech = True
+                    epoch += 1
+                    log_fn("speech_start")
+                    if reply_task and not reply_task.done():
+                        reply_task.cancel()
+                    mic.stop_playing()
+                    await asr.start()
+                    for old in preroll:
+                        await asr.feed(old)
+                    preroll.clear()
+                elif event == "speech_end":
+                    in_speech = False
+                    log_fn("speech_end")
+                    text = await asr.finish()
+                    log_fn(f"player: {text}")
+                    if text:
+                        reply_task = asyncio.create_task(reply(epoch, text))
+                        reply_task.add_done_callback(report_reply_error)
+            if in_speech:
+                await asr.feed(frame)
+            else:
+                preroll.append(frame)
+    finally:
+        if reply_task and not reply_task.done():
+            reply_task.cancel()
+            await asyncio.gather(reply_task, return_exceptions=True)
+        if mic is not None:
+            mic.close()
+        await llm.aclose()
+        await bus.close()
+        if stub_proc is not None and stub_proc.returncode is None:
+            stub_proc.kill()
+            await stub_proc.wait()
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    try:
+        asyncio.run(run(args))
+    except KeyboardInterrupt:
+        log("interrupt")
+
+
+if __name__ == "__main__":
+    main()
