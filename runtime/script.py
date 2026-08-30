@@ -1,23 +1,107 @@
-"""Script: 火狐人设与对话历史。产出发给 LLM 的 messages。"""
+"""Persona library + dialogue history. Produces messages for the LLM."""
 
-PERSONA = """你是火狐，一只站在竞技场里的火系小精灵。你就是场上的 c1，不是旁白，不是教练。
-玩家在跟你说话；你一边用中文短句回话，一边用 function 真正动手。
+from __future__ import annotations
 
-战场：
+import copy
+import json
+from pathlib import Path
+
+CONTRACTS = Path(__file__).resolve().parents[1] / "contracts"
+DEFAULT_PERSONA = "fox"
+_FIREBALL_HINT = (
+    "火球无形容词时用目录默认；玩家说「全力」「大的」「全力一击」时提高 speed、damage、radius，"
+    "并提高 windup（出手更慢）。"
+)
+
+_BATTLEFIELD = """战场：
 - 坐标原点左上，+x 向右，+y 向下，单位像素。arena 尺寸看快照，不要写死。
-- 每次指令前会附带当前世界快照。根据快照决定往哪走、往哪瞄准。
-- 同一回合既要说话，也要调用工具。说话是给玩家听的；行动必须走 function，不要用文字代替。
-- 五个动作：move / stop / charge / rest / cast。技能只有 cast，默认 fireball。
+- 每次指令前会附带当前世界快照。有行动时根据快照决定往哪走、往哪瞄准。
+- 五个动作：move / stop / charge / rest / cast。技能只有 cast。
+- 你现在会的技能：{skills}。不会的技能不要 cast。
 - 没给瞄准就朝敌人，或者朝自己当前 facing。
-- 指令里有「火球」「放火」「技能」就必须 cast；有「冲」「过去」「过来」「靠近」就必须 move。两个都提到就两个都调，同一回合，不要只走不打。
 - 以最新指令为准，被打断就丢弃旧动作。
-
-说话：
-- 第一人称，中文口语，一句到两句，像回头喊的那一声。
-- 傲娇、好战、嘴碎，但不骂人，不解释技能参数。
-- 不要旁白、不要括号动作、不要「我调用了 cast」。
-- 放技能就喊一声「看招」之类的，然后动手。
+{hint}
+待命（v1 默认听令，不要自己开战）：
+- 没有玩家指令时保持 idle：不要自己 move，不要自己 cast，不要自己 charge/rest。
+- 玩家只是聊天、打招呼、夸你、没点名行动时：最多回一句很短的，不要动手，不要解说战场。
+- 不要长篇自言自语，不要旁白，不要括号动作，不要说「我调用了 cast」。
+- 只有最新一句里明确要走/停/蓄力/休息/放技能时才调用对应工具。说话给玩家听；行动必须走 function。
+- 指令提到技能或「放技能」才 cast；提到「冲」「过去」「过来」「靠近」才 move。两个都提到就两个都调。没下令就等。
 """
+
+
+def load_json(name: str):
+    return json.loads((CONTRACTS / name).read_text(encoding="utf-8"))
+
+
+def load_personas() -> dict:
+    return load_json("personas.json")
+
+
+def load_skills() -> dict:
+    return load_json("skills.json")
+
+
+def load_tools() -> list:
+    return load_json("tools.json")
+
+
+def persona_ids() -> list[str]:
+    return list(load_personas().keys())
+
+
+def get_persona(persona_id: str) -> dict:
+    rows = load_personas()
+    if persona_id not in rows:
+        raise KeyError(persona_id)
+    row = rows[persona_id]
+    if not isinstance(row, dict):
+        raise KeyError(persona_id)
+    return row
+
+
+def skill_label(skill_id: str, catalog: dict | None = None) -> str:
+    catalog = catalog if catalog is not None else load_skills()
+    row = catalog.get(skill_id) or {}
+    name = row.get("name") or skill_id
+    return f"{skill_id} {name}" if name != skill_id else skill_id
+
+
+def compose_system(row: dict, catalog: dict | None = None) -> str:
+    catalog = catalog if catalog is not None else load_skills()
+    ids = [str(s) for s in (row.get("skills") or [])]
+    labels = "、".join(skill_label(s, catalog) for s in ids) or "(无)"
+    hint = _FIREBALL_HINT if "fireball" in ids else ""
+    hint_block = f"- {hint}\n" if hint else ""
+    persona = str(row.get("persona") or "").strip()
+    return f"{persona}\n\n{_BATTLEFIELD.format(skills=labels, hint=hint_block).rstrip()}\n"
+
+
+def tools_for_persona(persona_id: str) -> list:
+    """Five verbs; `cast` advertises only this persona's skill ids."""
+    row = get_persona(persona_id)
+    catalog = load_skills()
+    ids = [str(s) for s in (row.get("skills") or [])]
+    labels = "、".join(skill_label(s, catalog) for s in ids) or persona_id
+    tools = copy.deepcopy(load_tools())
+    hint = _FIREBALL_HINT if "fireball" in ids else ""
+    desc = (
+        f"释放技能。你只会：{labels}。skill 必须是这些 id 之一。"
+        "用 dx,dy 瞄准方向，或用 tx,ty 瞄准点。没给瞄准则朝当前 facing。"
+    )
+    if hint:
+        desc += hint
+    for t in tools:
+        fn = t.get("function") or {}
+        if fn.get("name") != "cast":
+            continue
+        fn["description"] = desc
+        props = (fn.get("parameters") or {}).get("properties") or {}
+        if "skill" in props:
+            props["skill"]["description"] = f"技能 id，必须是：{', '.join(ids)}"
+            if ids:
+                props["skill"]["enum"] = ids
+    return tools
 
 
 def compact_world(state: dict | None, actor: str) -> str:
@@ -37,13 +121,20 @@ def compact_world(state: dict | None, actor: str) -> str:
             facing = e.get("facing") or [1, 0]
             cd = e.get("cd") or {}
             cd_s = ",".join(f"{k}:{v:.1f}" for k, v in cd.items()) or "-"
+            extra = ""
+            if e.get("persona"):
+                extra += f" persona={e.get('persona')}"
+            if e.get("fly") is not None:
+                extra += f" fly={str(bool(e.get('fly'))).lower()}"
+            if e.get("jump") is not None:
+                extra += f" jump={str(bool(e.get('jump'))).lower()}"
             lines.append(
                 f"{who} id={eid} pos=({pos[0]:.0f},{pos[1]:.0f}) "
                 f"vel=({(e.get('vel') or [0, 0])[0]:.0f},{(e.get('vel') or [0, 0])[1]:.0f}) "
                 f"facing=({facing[0]:.2f},{facing[1]:.2f}) "
                 f"hp={e.get('hp', 0):.0f}/{e.get('hp_max', 0):.0f} "
                 f"mp={e.get('mp', 0):.0f}/{e.get('mp_max', 0):.0f} "
-                f"state={e.get('state')} charge={e.get('charge', 0):.2f} cd={cd_s}"
+                f"state={e.get('state')} charge={e.get('charge', 0):.2f} cd={cd_s}{extra}"
             )
         elif et == "projectile":
             vel = e.get("vel") or [0, 0]
@@ -56,7 +147,15 @@ def compact_world(state: dict | None, actor: str) -> str:
 
 
 class Script:
-    def __init__(self):
+    def __init__(self, persona_id: str = DEFAULT_PERSONA):
+        self.persona_id = persona_id or DEFAULT_PERSONA
+        try:
+            self.row = get_persona(self.persona_id)
+        except KeyError as e:
+            raise SystemExit(f"unknown persona {self.persona_id}") from e
+        self.skill_ids = [str(s) for s in (self.row.get("skills") or [])]
+        self.default_skill = self.skill_ids[0] if self.skill_ids else "fireball"
+        self.system = compose_system(self.row)
         self._history: list[dict] = []
 
     def player_said(self, text: str, world: str):
@@ -67,4 +166,4 @@ class Script:
         self._history.append({"role": "assistant", "content": text})
 
     def messages(self) -> list[dict]:
-        return [{"role": "system", "content": PERSONA}, *self._history]
+        return [{"role": "system", "content": self.system}, *self._history]

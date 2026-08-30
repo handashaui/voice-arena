@@ -12,6 +12,16 @@ from pathlib import Path
 
 PROTOCOL = 1
 STATE_EVERY = 0.05  # 20 Hz
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _load_personas() -> dict:
+    path = ROOT / "contracts" / "personas.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 class _CrashOnce(Exception):
@@ -37,7 +47,11 @@ def envelope(typ: str, payload: dict, *, mid: str, tick: int = 0) -> dict:
     }
 
 
-def default_state(actor: str, tick: int) -> dict:
+def default_state(actor: str, tick: int, persona: str = "fox", row: dict | None = None) -> dict:
+    stats = (row or {}).get("stats") or {}
+    loc = (row or {}).get("locomotion") or {}
+    hp_max = float(stats.get("hp_max", 100))
+    mp_max = float(stats.get("mp_max", 50))
     return {
         "dt": 0.0166667,
         "arena": {"w": 1280, "h": 720, "origin": "top_left", "y_down": True, "unit": "px"},
@@ -50,12 +64,15 @@ def default_state(actor: str, tick: int) -> dict:
                 "vel": [0.0, 0.0],
                 "facing": [1.0, 0.0],
                 "hp": 80.0,
-                "hp_max": 100.0,
+                "hp_max": hp_max,
                 "mp": 35.0,
-                "mp_max": 50.0,
+                "mp_max": mp_max,
                 "state": "idle",
                 "charge": 0.0,
                 "cd": {},
+                "persona": persona,
+                "fly": bool(loc.get("fly", False)),
+                "jump": bool(loc.get("jump", True)),
             },
             {
                 "id": "e1",
@@ -71,6 +88,9 @@ def default_state(actor: str, tick: int) -> dict:
                 "state": "idle",
                 "charge": 0.0,
                 "cd": {},
+                "persona": "",
+                "fly": False,
+                "jump": False,
             },
         ],
     }
@@ -83,6 +103,8 @@ class StubSession:
         self.tick = 0
         self.actor = "c1"
         self.bound = False
+        self.persona = "fox"
+        self.persona_rows = _load_personas()
         self.received: list[dict] = []
         self._state_task: asyncio.Task | None = None
         self.crash_once = crash_once
@@ -104,6 +126,16 @@ class StubSession:
         mid = msg.get("id") or self.gid()
         if typ == "hello":
             self.actor = payload.get("actor") or "c1"
+            want = payload.get("persona") or "fox"
+            if self.persona_rows and want not in self.persona_rows:
+                await self.send(envelope(
+                    "error",
+                    {"code": "unknown_persona", "msg": f"unknown persona {want}"},
+                    mid=mid,
+                    tick=self.tick,
+                ))
+                return
+            self.persona = want
             self.bound = True
             await self.send(envelope(
                 "hello_ok",
@@ -111,6 +143,8 @@ class StubSession:
                     "role": "game",
                     "protocol": PROTOCOL,
                     "actor": self.actor,
+                    "persona": self.persona,
+                    "personas": list(self.persona_rows.keys()) or ["fox", "owl", "weasel"],
                     "tick_hz": 60,
                     "state_hz": 20,
                     "arena": {"w": 1280, "h": 720, "origin": "top_left", "y_down": True, "unit": "px"},
@@ -136,6 +170,14 @@ class StubSession:
             if not ok:
                 ack["code"] = "unknown_verb"
                 ack["msg"] = f"unknown verb {verb}"
+            elif verb == "cast":
+                skill = payload.get("skill")
+                row = self.persona_rows.get(self.persona) or {}
+                learned = row.get("skills") or []
+                if learned and skill and skill not in learned:
+                    ack["ok"] = False
+                    ack["code"] = "not_learned"
+                    ack["msg"] = f"persona {self.persona} has not learned {skill}"
             await self.send(envelope("ack", ack, mid=mid, tick=self.tick))
         elif typ == "speech":
             return
@@ -153,7 +195,7 @@ class StubSession:
                 self.tick += 3
                 await self.send(envelope(
                     "state",
-                    default_state(self.actor, self.tick),
+                    default_state(self.actor, self.tick, self.persona, self.persona_rows.get(self.persona)),
                     mid=self.gid(),
                     tick=self.tick,
                 ))

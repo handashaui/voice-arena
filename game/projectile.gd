@@ -21,6 +21,8 @@ var knockback := 0.0
 var friendly_fire := false
 var homing_id := ""
 var proj_state := "moving"
+var travel := true
+var hits := 1
 
 var _hits_left := 1
 var _hit_ids := {}
@@ -29,6 +31,9 @@ var _sprite: Sprite2D
 var _vel := Vector2.ZERO
 var _tex: Texture2D
 var _chroma: ShaderMaterial
+var _pulse_left := 0
+var _pulse_every := 0.0
+var _next_pulse := 0.0
 
 
 func setup(p_world: Node, p_id: String, p_kind: String, p_owner: String, p_team: int, p_pos: Vector2, p_dir: Vector2, desc: Dictionary, p_tex: Texture2D, chroma: ShaderMaterial, p_home: String) -> void:
@@ -48,12 +53,20 @@ func setup(p_world: Node, p_id: String, p_kind: String, p_owner: String, p_team:
 	knockback = float(desc.get("knockback", 0.0))
 	friendly_fire = bool(desc.get("friendly_fire", false))
 	homing_id = p_home
+	hits = max(1, int(desc.get("hits", 1)))
 	_hits_left = 1 + pierce
 	_tex = p_tex
 	_chroma = chroma
-	_vel = facing * speed
+	travel = speed > 0.01 and str(desc.get("kind", "projectile")) != "melee"
+	if travel:
+		_vel = facing * speed
+	else:
+		_vel = Vector2.ZERO
+		_pulse_left = hits
+		_pulse_every = ttl / float(hits) if hits > 0 and ttl > 0.0 else ttl
+		_next_pulse = 0.0
 	collision_layer = LAYER_PROJECTILE
-	collision_mask = LAYER_CREATURE | LAYER_WALL
+	collision_mask = LAYER_CREATURE if not travel else (LAYER_CREATURE | LAYER_WALL)
 	monitoring = true
 	monitorable = false
 	add_to_group("projectile")
@@ -69,7 +82,7 @@ func _ready() -> void:
 		_sprite.texture = _tex
 		var h := float(_tex.get_height())
 		if h > 0.0:
-			var s := BODY_PX / h
+			var s := (radius * 2.0) / h
 			_sprite.scale = Vector2(s, s)
 	_sprite.rotation = facing.angle()
 	add_child(_sprite)
@@ -85,17 +98,28 @@ func _physics_process(delta: float) -> void:
 	if proj_state == "dead":
 		queue_free()
 		return
-	if homing and homing_id != "" and _world and _world.has_method("entity_pos"):
-		var hp = _world.entity_pos(homing_id)
-		if hp != null:
-			var d: Vector2 = (hp as Vector2) - position
-			if d.length() > 0.001:
-				facing = d.normalized()
-				_vel = facing * speed
-	position += _vel * delta
+	if travel:
+		if homing and homing_id != "" and _world and _world.has_method("entity_pos"):
+			var hp = _world.entity_pos(homing_id)
+			if hp != null:
+				var d: Vector2 = (hp as Vector2) - position
+				if d.length() > 0.001:
+					facing = d.normalized()
+					_vel = facing * speed
+		position += _vel * delta
+		if _sprite:
+			_sprite.rotation = facing.angle()
+		if _out_of_arena():
+			_die()
+			return
+	else:
+		_next_pulse -= delta
+		if _pulse_left > 0 and _next_pulse <= 0.0:
+			_melee_pulse()
+			_pulse_left -= 1
+			_next_pulse = _pulse_every
 	ttl -= delta
-	_sprite.rotation = facing.angle()
-	if ttl <= 0.0 or _out_of_arena():
+	if ttl <= 0.0:
 		_die()
 
 
@@ -103,29 +127,45 @@ func _out_of_arena() -> bool:
 	return position.x < -40.0 or position.y < -40.0 or position.x > 1320.0 or position.y > 760.0
 
 
+func _melee_pulse() -> void:
+	if proj_state == "dead":
+		return
+	_hit_ids.clear()
+	for body in get_overlapping_bodies():
+		_try_hit(body)
+
+
+func _try_hit(body: Node) -> void:
+	if proj_state == "dead":
+		return
+	if not body.is_in_group("creature"):
+		return
+	if not body.has_method("take_hit"):
+		return
+	if body.eid == owner_id:
+		return
+	if body.eid in _hit_ids:
+		return
+	if not friendly_fire and body.team == team:
+		return
+	_hit_ids[body.eid] = true
+	var kb := facing * knockback
+	body.take_hit(damage, kb)
+	if travel:
+		_hits_left -= 1
+		if _hits_left <= 0:
+			_die()
+
+
 func _on_body_entered(body: Node) -> void:
 	if proj_state == "dead":
+		return
+	if not travel:
 		return
 	if body.is_in_group("wall"):
 		_die()
 		return
-	if not body.is_in_group("creature"):
-		return
-	var other := body as Creature
-	if other == null:
-		return
-	if other.eid == owner_id:
-		return
-	if other.eid in _hit_ids:
-		return
-	if not friendly_fire and other.team == team:
-		return
-	_hit_ids[other.eid] = true
-	var kb := facing * knockback
-	other.take_hit(damage, kb)
-	_hits_left -= 1
-	if _hits_left <= 0:
-		_die()
+	_try_hit(body)
 
 
 func _die() -> void:

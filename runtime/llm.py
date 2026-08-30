@@ -26,10 +26,11 @@ def _parse_args(raw) -> dict:
 
 
 class Llm:
-    def __init__(self):
+    def __init__(self, tools=None):
         self._client = AsyncOpenAI(
             base_url=BASE_URL, api_key=os.environ["LITELLM_API_KEY"]
         )
+        self._tools = tools if tools is not None else _TOOLS
 
     async def stream(self, messages: list[dict]):
         """流式产出可见文本(str) 或完整 tool_call(dict: name/arguments)。
@@ -42,7 +43,7 @@ class Llm:
             messages=messages,
             stream=True,
             temperature=0.7,
-            tools=_TOOLS,
+            tools=self._tools,
             tool_choice="auto",
             extra_body={"enable_thinking": False},
         )

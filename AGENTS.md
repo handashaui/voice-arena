@@ -8,10 +8,13 @@ This file is the project's committed home for project-intrinsic agent knowledge:
 
 `contracts/` is the source of truth both lanes implement against, independently.
 Read `contracts/protocol.md` for the wire spec.
-The game loads `contracts/skills.json`.
-The Python controller loads `contracts/tools.json`.
+The game loads `contracts/skills.json` and `contracts/personas.json`.
+The Python controller loads `contracts/tools.json` and `contracts/personas.json`.
+`--persona fox|owl|weasel` selects kit + prompt (default `fox`) and sends `hello.persona`.
 v1 includes both transports: stdio (NDJSON, logs on stderr) and websocket (one JSON text frame per object).
 Do not invent new message types for new skills; add a row to `skills.json` and keep using `verb: "cast"`.
+Playable characters are rows in `personas.json`, not new verbs or a select UI.
+v1 default is wait-for-orders: idle until the player commands; no autonomous move/cast or rambling self-talk.
 
 ## How to run
 
@@ -39,7 +42,7 @@ The game reads `contracts/skills.json` from the repo root at runtime.
 ## Feel / tuning
 
 Human-readable numbers: `docs/params.md`.
-Apply in `contracts/skills.json` plus constants in `game/creature.gd` and `game/world.gd`.
+Apply in `contracts/skills.json`, `contracts/personas.json`, plus constants in `game/creature.gd` and `game/world.gd`.
 Headless check: `python3 tools/tune_check.py`.
 Do not retune by editing protocol examples first.
 

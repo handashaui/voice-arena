@@ -26,14 +26,25 @@ def now_ms() -> int:
     return int(time.time() * 1000)
 
 
-def bind_tool_call(name: str, arguments: dict | None, epoch: int, actor: str, facing) -> dict | None:
+def bind_tool_call(
+    name: str,
+    arguments: dict | None,
+    epoch: int,
+    actor: str,
+    facing,
+    default_skill: str = "fireball",
+    allowed_skills: list[str] | tuple[str, ...] | None = None,
+) -> dict | None:
     """Map one OpenAI tool_call onto a va-bus action payload. Field names match protocol.md."""
     if name not in VERBS:
         return None
     args = arguments if isinstance(arguments, dict) else {}
     payload = {"verb": name, "epoch": epoch, "actor": actor}
     if name == "cast":
-        payload["skill"] = args.get("skill") or "fireball"
+        skill = args.get("skill") or default_skill
+        if allowed_skills is not None and skill not in allowed_skills:
+            return None
+        payload["skill"] = skill
         if args.get("tx") is not None or args.get("ty") is not None:
             payload["aim"] = {"x": args.get("tx", 0), "y": args.get("ty", 0)}
         elif args.get("dx") is not None or args.get("dy") is not None:
@@ -41,7 +52,7 @@ def bind_tool_call(name: str, arguments: dict | None, epoch: int, actor: str, fa
         else:
             fx, fy = (facing or [1.0, 0.0])[:2]
             payload["aim"] = {"dx": float(fx), "dy": float(fy)}
-        proj = {k: args[k] for k in ("speed", "damage", "lifetime") if k in args}
+        proj = {k: args[k] for k in ("speed", "damage", "lifetime", "radius", "windup") if k in args}
         if proj:
             payload["proj"] = proj
     elif name == "move":
@@ -54,13 +65,22 @@ def bind_tool_call(name: str, arguments: dict | None, epoch: int, actor: str, fa
 
 
 class Bus:
-    def __init__(self, mode: str, *, url: str | None = None, spawn: list[str] | None = None, actor: str = "c1"):
+    def __init__(
+        self,
+        mode: str,
+        *,
+        url: str | None = None,
+        spawn: list[str] | None = None,
+        actor: str = "c1",
+        persona: str = "fox",
+    ):
         if mode not in ("ws", "stdio"):
             raise ValueError(f"bus mode {mode}")
         self.mode = mode
         self.url = url or "ws://127.0.0.1:9080"
         self.spawn = spawn
         self.actor = actor
+        self.persona = persona or "fox"
         self.latest_state: dict | None = None
         self.hello_ok_payload: dict | None = None
         self._running = False
@@ -177,7 +197,15 @@ class Bus:
 
     async def _send_hello(self):
         self._hello_ok.clear()
-        await self._send("hello", {"role": "controller", "protocol": PROTOCOL, "actor": self.actor})
+        await self._send(
+            "hello",
+            {
+                "role": "controller",
+                "protocol": PROTOCOL,
+                "actor": self.actor,
+                "persona": self.persona,
+            },
+        )
 
     async def _drop(self):
         ws, self._ws = self._ws, None
