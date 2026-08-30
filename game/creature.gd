@@ -70,9 +70,13 @@ var _hp_fill: ColorRect
 var _mp_fill: ColorRect
 var _bubble: Label
 var _chroma: ShaderMaterial
+var _name_label: Label
+var display_name := ""
+var ignore_hits := false
+var show_shield := false
 
 
-func setup(p_id: String, p_team: int, p_pos: Vector2, p_facing: Vector2, p_tex: Dictionary, p_faces_right: bool, p_arena: Vector2, chroma: ShaderMaterial) -> void:
+func setup(p_id: String, p_team: int, p_pos: Vector2, p_facing: Vector2, p_tex: Dictionary, p_faces_right: bool, p_arena: Vector2, chroma: ShaderMaterial, p_radius: float = BODY_RADIUS) -> void:
 	eid = p_id
 	team = p_team
 	position = p_pos
@@ -81,6 +85,7 @@ func setup(p_id: String, p_team: int, p_pos: Vector2, p_facing: Vector2, p_tex: 
 	native_faces_right = p_faces_right
 	_arena = p_arena
 	_chroma = chroma
+	_radius = p_radius
 	learned = []
 	_dash = {}
 	_impulse = Vector2.ZERO
@@ -128,14 +133,14 @@ func _ready() -> void:
 	_mp_fill.color = Color(0.25, 0.55, 0.95)
 	bars.add_child(_mp_fill)
 
-	var nam := Label.new()
-	nam.text = eid
-	nam.position = Vector2(-20.0, 22.0)
-	nam.add_theme_font_size_override("font_size", 12)
-	nam.add_theme_color_override("font_color", Color(0.92, 0.92, 0.92))
-	nam.add_theme_color_override("font_outline_color", Color(0, 0, 0))
-	nam.add_theme_constant_override("outline_size", 4)
-	add_child(nam)
+	_name_label = Label.new()
+	_name_label.text = display_name if display_name != "" else eid
+	_name_label.position = Vector2(-20.0, 22.0)
+	_name_label.add_theme_font_size_override("font_size", 12)
+	_name_label.add_theme_color_override("font_color", Color(0.92, 0.92, 0.92))
+	_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	_name_label.add_theme_constant_override("outline_size", 4)
+	add_child(_name_label)
 
 	_bubble = Label.new()
 	_bubble.visible = false
@@ -473,6 +478,8 @@ func set_cooldown(skill: String, secs: float) -> void:
 func take_hit(dmg: float, kb: Vector2) -> void:
 	if cstate == "dead":
 		return
+	if ignore_hits:
+		return
 	hp = maxf(0.0, hp - dmg)
 	if hp <= 0.0:
 		_die()
@@ -481,6 +488,24 @@ func take_hit(dmg: float, kb: Vector2) -> void:
 	_stun_left = STUN_SECS
 	_clear_move()
 	cstate = "stunned"
+
+
+func apply_stun(secs: float) -> void:
+	if cstate == "dead":
+		return
+	if is_dashing():
+		finish_dash(false)
+	_stun_left = maxf(_stun_left, secs)
+	_clear_move()
+	_impulse = Vector2.ZERO
+	velocity = Vector2.ZERO
+	cstate = "stunned"
+
+
+func set_display_name(text: String) -> void:
+	display_name = text
+	if _name_label:
+		_name_label.text = display_name if display_name != "" else eid
 
 
 func say(text: String) -> void:
@@ -618,7 +643,9 @@ func _refresh_visuals() -> void:
 	if _mp_fill:
 		_mp_fill.size.x = 40.0 * mp_ratio
 	modulate = Color(1, 1, 1, 1)
-	if cstate == "stunned":
+	if show_shield:
+		modulate = Color(1.0, 0.45, 0.18)
+	elif cstate == "stunned":
 		modulate = Color(1.0, 0.7, 0.7)
 	elif cstate == "resting":
 		modulate = Color(0.8, 0.9, 1.0)

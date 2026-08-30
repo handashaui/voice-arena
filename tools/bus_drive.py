@@ -367,7 +367,7 @@ def run_script(bus) -> None:
     print("va-bus drive ok")
 
 
-def spawn_game(root: str, bus: str, port: int) -> subprocess.Popen:
+def spawn_game(root: str, bus: str, port: int, extra: Optional[list] = None) -> subprocess.Popen:
     godot = find_godot()
     game = os.path.join(root, "game")
     cmd = [
@@ -381,6 +381,8 @@ def spawn_game(root: str, bus: str, port: int) -> subprocess.Popen:
         "--bus=%s" % bus,
         "--port=%d" % port,
     ]
+    if extra:
+        cmd.extend(extra)
     proc = subprocess.Popen(
         cmd,
         stdin=subprocess.PIPE,

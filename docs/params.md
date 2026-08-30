@@ -175,6 +175,37 @@ Measured (headless, this PR):
 - fireball `speed=400.0`, `min_charge=0.5`, reached x=909 with `ttl_left=1.08` s
 - similar-power clash: both fireballs fizzled on overlap
 
+## Magma cave / 岩龟 Boulder
+
+The locked 1280x720 F-bowl is one room. Props ride `state.payload.objects[]`, not `entities`.
+Boulder is `e1`, rule-driven in `game/world.gd`. Do not drive it with `runtime/trainer.py`.
+Windowed play starts the cycle after the opening `growl`. Headless keeps the boss idle unless `--boss-ai` or `VA_BOSS_AI=1` (so `tools/tune_check.py` can still park and cast as `e1`).
+A controller `action` that names `actor: e1` holds the AI for 60 s.
+
+| Id | kind | Live pos | radius | Role |
+| --- | --- | --- | --- | --- |
+| `cover-1` | `trigger` | (520, 360) | 32 | Smashable boulder on the c1/e1 spawn lane. Opening charge hits it. |
+| `cover-2` | `trigger` | (700, 500) | 32 | Second smashable boulder, south of the lane. |
+| `water-1` | `water` | (360, 540) | 48 | Puddle. Interact drink/wet. Standing in it turns the fire shield off. |
+| `stalactite-1` | `trigger` | (880, 96) | 40 | Overhead drop. Interact always drops. Overlap drop is the x-column (`|dx| <= radius`) except during a charge, so the opening dash can pass under without auto-falling. |
+| `hidden-1` | `hidden` | (520, 360) | 12 | Hidden fruit. `visible: false` until `interact` `look`. |
+
+| Field | Value | Why |
+| --- | --- | --- |
+| Boulder hp | 400 | Tank. Not a 1v1 fox. HUD for shield is a later PR. |
+| body radius | 36 px | Bigger than fox 24. |
+| charge speed | 260 px/s | Faster than fox 200, still voice-readable. 780 px spawn gap in 3.0 s. |
+| charge length | 3.2 s | Linear dash at the player pose captured at start. |
+| charge damage | 18 | One bite if the dash reaches Kitsu instead of cover. |
+| warmup | 0.6 s | After `growl`, then charge. |
+| fire shield | 5.0 s | Immune unless standing in `water-1`. |
+| stun window | 2.5 s | Vulnerable output after the shield. Then loop. |
+| cover / stalactite stun | 3.0 s | Self-stun on smashed cover, and on a dropped stalactite. |
+
+Cycle: growl → charge → (cover smash may stun 3 s) → fire shield → stun window → charge …
+`world_event` tokens: `growl`, `boss_charges`, `boss_stunned`, `boss_under_stalactite`, plus `object_changed` `smashed` / `wet` / `revealed` / `triggered`.
+`interact` is the only object verb. Headless proof: `python3 tools/test_cave.py`.
+
 ## Code map
 
 | Number family | Where it is applied |
@@ -189,3 +220,4 @@ Measured (headless, this PR):
 | Charge gate | `contracts/skills.json` `min_charge` → `game/world.gd` `_verb_cast` |
 | Projectile clash | `game/world.gd` `CLASH_RATIO` / `_tick_clashes`, `game/projectile.gd` |
 | Wire examples | `contracts/protocol.md` (must match this file) |
+| Magma-cave objects / Boulder | `game/world.gd` (`_spawn_cave_objects`, `_tick_boss`, `_verb_interact`). Headless: `python3 tools/test_cave.py`. |

@@ -16,13 +16,15 @@ TTS uses `persona_default` in `contracts/voices.json`; unknown persona falls bac
 v1 includes both transports: stdio (NDJSON, logs on stderr) and websocket (one JSON text frame per object).
 Do not invent new message types for new skills; add a row to `skills.json` and keep using `verb: "cast"`.
 Arena props ride `state.payload.objects[]` (`kind` in `water|trigger|hidden`), not `entities`.
-v1 1v1 snapshots emit `objects: []`.
+The magma-cave room spawns `cover-1`, `cover-2`, `water-1`, `stalactite-1`, `hidden-1` (positions in `docs/params.md`).
 World cues the controller must not scrape from chat are `type: "world_event"` (`object_changed`, `creature_sense`, plus `event` tokens such as `boss_charges`).
 The player loop matches `payload.event` against one `plan_when` slot (`runtime/plan.py`) and fires stored tools with no extra LLM turn. Not a wire verb; do not add wait/dodge.
 A new player order or a new `plan_when` replaces the slot; there is no timeout.
 A later `speech_start` epoch bump does not drop a waiting slot.
-Object use is one `interact` tool/verb (`target` is an `objects[]` id, optional `intent` string).
+Object use is one `interact` tool/verb (`target` is an `objects[]` id, optional `intent` string) in `game/world.gd`.
 Do not add drink/smash/look/comfort as verbs.
+岩龟 Boulder is `e1`, rule-driven (charge / fire shield / stun window). Do not drive it with `runtime/trainer.py`.
+Headless boss AI is off unless `--boss-ai` or `VA_BOSS_AI=1`. Proof: `python3 tools/test_cave.py`.
 Additive wire is documented as **v1.1**; envelope `v` stays integer `1`.
 Playable characters are rows in `personas.json`.
 Windowed play boots poster (`docs/design/boot/hey-kitsu.jpg`) then C 环形 select (`game/boot_flow.gd`); 出战 binds that id as `hello.persona` onto `c1`. Fox display name is **Kitsu**. Headless / `--skip-boot` skips the overlay.
