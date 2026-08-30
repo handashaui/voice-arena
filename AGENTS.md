@@ -47,6 +47,7 @@ Pin **Godot 4.7.2-stable** (standard GDScript build, not .NET).
 Project lives in `game/`. Launch with `tools/run_game.sh` (`--bus=stdio` or `--bus=ws`).
 Hand-drive the bus without the voice lane: `python3 tools/bus_drive.py stdio` or `python3 tools/bus_drive.py ws --spawn`.
 The game reads `contracts/skills.json` from the repo root at runtime.
+Creature presentation (walk cycle, idle breath, contact shadow) is `game/locomotion.gd`; it does not change va-bus. Headless clip test: `tools/test_locomotion.sh`.
 
 ## Feel / tuning
 

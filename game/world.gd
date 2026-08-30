@@ -36,6 +36,7 @@ var _tex_melee: Texture2D
 var _hud: Label
 var _last_dt := 1.0 / 60.0
 var _windups: Array = []
+var _loco_demo := false
 
 
 func _ready() -> void:
@@ -47,9 +48,12 @@ func _ready() -> void:
 	_load_personas()
 	_load_art()
 	_spawn_creatures()
+	_parse_loco_demo()
 	bus = $Bus
 	bus.start(self)
 	_build_hud()
+	if _loco_demo:
+		_start_loco_demo()
 
 
 func _physics_process(delta: float) -> void:
@@ -159,17 +163,57 @@ func _load_art() -> void:
 	if sh:
 		_chroma.shader = sh
 	var d := _repo_art_dir()
+	var hero_idle := _load_tex(d.path_join("pixel-idle.png"), Color(0.95, 0.55, 0.22))
+	var enemy_idle := _load_tex(d.path_join("pixel-enemy.png"), Color(0.45, 0.62, 0.78))
 	_tex_hero = {
-		"idle": _load_tex(d.path_join("pixel-idle.png"), Color(0.95, 0.55, 0.22)),
-		"charging": _load_tex(d.path_join("pixel-charge.png"), Color(1.0, 0.45, 0.15)),
-		"casting": _load_tex(d.path_join("pixel-cast.png"), Color(1.0, 0.6, 0.2)),
-		"dead": _load_tex(d.path_join("pixel-down.png"), Color(0.5, 0.35, 0.25)),
+		"idle": _load_clip(d, "pixel-fox-idle", hero_idle),
+		"walk": _load_clip(d, "pixel-fox-walk", hero_idle),
+		"charging": [_load_tex(d.path_join("pixel-charge.png"), Color(1.0, 0.45, 0.15))],
+		"casting": [_load_tex(d.path_join("pixel-cast.png"), Color(1.0, 0.6, 0.2))],
+		"dead": [_load_tex(d.path_join("pixel-down.png"), Color(0.5, 0.35, 0.25))],
 	}
-	var enemy := _load_tex(d.path_join("pixel-enemy.png"), Color(0.45, 0.62, 0.78))
-	_tex_enemy = {"idle": enemy, "charging": enemy, "casting": enemy, "dead": enemy}
+	_tex_enemy = {
+		"idle": _load_clip(d, "pixel-wolf-idle", enemy_idle),
+		"walk": _load_clip(d, "pixel-wolf-walk", enemy_idle),
+		"charging": [enemy_idle],
+		"casting": [enemy_idle],
+		"dead": [enemy_idle],
+	}
 	_tex_fireball = _load_tex(d.path_join("pixel-fireball.png"), Color(1.0, 0.45, 0.12))
 	_tex_tornado = _blob(Color(0.45, 0.78, 0.72), 64)
 	_tex_melee = _blob(Color(0.95, 0.75, 0.28), 32)
+
+
+func _load_clip(d: String, stem: String, fallback: Texture2D) -> Array:
+	var frames: Array = []
+	for i in 16:
+		var path := d.path_join("%s-%02d.png" % [stem, i])
+		if not FileAccess.file_exists(path):
+			break
+		frames.append(_load_tex(path, Color(0.9, 0.4, 0.7)))
+	if frames.is_empty() and fallback:
+		frames.append(fallback)
+	return frames
+
+
+func _parse_loco_demo() -> void:
+	for a in OS.get_cmdline_user_args():
+		if str(a) == "--loco-demo":
+			_loco_demo = true
+
+
+func _start_loco_demo() -> void:
+	if creatures.has("c1"):
+		creatures["c1"].apply_move_point(Vector2(1040.0, 360.0), Creature.DEFAULT_SPEED)
+	if creatures.has("e1"):
+		creatures["e1"].apply_move_dir(Vector2(-1.0, 0.15), Creature.SPEED_SLOW)
+	if _hud:
+		_hud.text = "va-bus v1  loco demo"
+	get_tree().create_timer(4.0).timeout.connect(_loco_demo_quit)
+
+
+func _loco_demo_quit() -> void:
+	get_tree().quit(0)
 
 
 func _load_tex(path: String, fallback: Color) -> Texture2D:
