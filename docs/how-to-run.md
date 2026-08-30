@@ -1,0 +1,90 @@
+# How to run
+
+Captain-facing commands for a local checkout.
+Game details: `game/README.md`.
+Controller details: `runtime/README.md`.
+Wire spec: `contracts/protocol.md`.
+
+System `/usr/bin/python3` is 3.9 and cannot run the controller.
+Godot 4.7.2-stable does not need to be on `PATH`.
+
+## Setup
+
+From the repo root:
+
+```
+tools/setup.sh
+```
+
+Creates `.venv` with Python 3.12 (prefers `uv`) and installs `runtime/pyproject.toml`.
+`runtime/uv.lock` is the pinned dep set.
+Set `PYTHON=` if 3.12 is not at `~/.local/bin/python3.12`.
+Set `GODOT=` if the binary is not at `~/.local/opt/godot-4.7.2/Godot.app`.
+
+## Tests
+
+Stub bus only. No Godot, no mic, no gateway:
+
+```
+.venv/bin/python tools/test_controller.py
+```
+
+## Boot the game
+
+Windowed websocket (`ws://127.0.0.1:9080`):
+
+```
+tools/run_game.sh
+```
+
+Headless stdio:
+
+```
+tools/run_game.sh --headless --bus=stdio
+```
+
+Headless websocket:
+
+```
+tools/run_game.sh --headless --bus=ws --port=9080
+```
+
+First open imports the `game/` project (writes gitignored `game/.godot/`).
+`tools/run_game.sh` finds Godot 4.7.2-stable at `~/.local/opt/godot-4.7.2/`, or via `GODOT=`.
+
+## Hand-drive the bus
+
+Proves handshake, 20 Hz `state`, the five verbs, fireball, and speech without the voice lane:
+
+```
+.venv/bin/python tools/bus_drive.py stdio
+.venv/bin/python tools/bus_drive.py ws --spawn
+```
+
+`bus_drive.py` is stdlib-only, so `python3 tools/bus_drive.py` also works.
+
+## Controller
+
+Against a running game (windowed websocket default):
+
+```
+tools/run_game.sh
+.venv/bin/python tools/run.py --bus ws
+```
+
+Stdio spawn (controller starts the game; Godot is resolved the same way as `tools/run_game.sh`):
+
+```
+.venv/bin/python tools/run.py --bus stdio
+```
+
+Stub bus, no Godot, no mic:
+
+```
+.venv/bin/python tools/run.py --bus ws --stub --text "冲上去用火球" --no-tts --fake-llm
+```
+
+`--stub` talks to `tools/stub_bus.py`.
+`--text` injects one spoken command and skips mic / VAD / ASR.
+Gateway key (live LLM/TTS only): `ANTHROPIC_AUTH_TOKEN` from `~/.claude/settings.json`, or `LITELLM_API_KEY`.
+Do not copy keys from other projects' `.env` files.

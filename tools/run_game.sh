@@ -80,6 +80,10 @@ cmd=("${GODOT_BIN}")
 if [[ ${#HEADLESS[@]} -gt 0 ]]; then
   cmd+=("${HEADLESS[@]}")
 fi
+if [[ "$BUS" == "stdio" ]]; then
+  # Keep stdout as NDJSON. Engine banners on stdout look like protocol errors.
+  cmd+=(--no-header)
+fi
 cmd+=(--path "${ROOT}/game")
 if [[ ${#PASSTHRU[@]} -gt 0 ]]; then
   cmd+=("${PASSTHRU[@]}")

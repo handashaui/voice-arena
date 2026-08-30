@@ -53,7 +53,11 @@ def parse_args(argv=None):
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=9080)
     p.add_argument("--actor", default="c1")
-    p.add_argument("--godot", default="godot")
+    p.add_argument(
+        "--godot",
+        default=None,
+        help="Godot 4.7.2 binary. Default: tools/run_game.sh (honors GODOT=, then known 4.7.2 paths).",
+    )
     p.add_argument("--stub", action="store_true", help="talk to tools/stub_bus.py instead of Godot")
     p.add_argument("--text", default=None, help="inject one spoken command, skip mic/VAD/ASR")
     p.add_argument("--no-tts", action="store_true")
@@ -65,8 +69,13 @@ def stub_cmd() -> list[str]:
     return [sys.executable, str(ROOT / "tools" / "stub_bus.py"), "--stdio"]
 
 
-def godot_cmd(godot: str) -> list[str]:
-    return [godot, "--path", str(ROOT / "game"), "--", "--bus=stdio"]
+def godot_cmd(godot: str | None) -> list[str]:
+    """Spawn Godot via tools/run_game.sh so a PATH install is not required."""
+    if godot:
+        resolved = Path(godot).expanduser()
+        if resolved.is_file() and os.access(resolved, os.X_OK):
+            os.environ["GODOT"] = str(resolved.resolve())
+    return [str(ROOT / "tools" / "run_game.sh"), "--bus=stdio"]
 
 
 async def play_turn(bus: Bus, stream, my_epoch: int, epoch_get, play_pcm, use_tts: bool, log_fn):

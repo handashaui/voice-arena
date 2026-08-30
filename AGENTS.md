@@ -13,14 +13,21 @@ The Python controller loads `contracts/tools.json`.
 v1 includes both transports: stdio (NDJSON, logs on stderr) and websocket (one JSON text frame per object).
 Do not invent new message types for new skills; add a row to `skills.json` and keep using `verb: "cast"`.
 
+## How to run
+
+Captain commands live in `docs/how-to-run.md`.
+`tools/setup.sh` creates the Python 3.12 `.venv` (system `/usr/bin/python3` is 3.9).
+Do not default `HTTP_PROXY` to `proxy.telos-agent.com` for PyPI: squid 403s `pypi.org` CONNECT. Direct PyPI works with `UV_HTTP_TIMEOUT=180`.
+
 ## runtime (Python controller)
 
-Launch: `python tools/run.py --bus ws` or `--bus stdio`.
+Launch: `.venv/bin/python tools/run.py --bus ws` or `--bus stdio`.
+Stdio spawn uses `tools/run_game.sh`, so Godot 4.7.2 need not be on `PATH`.
 `--stub` talks to `tools/stub_bus.py` instead of Godot.
 Gateway key is `ANTHROPIC_AUTH_TOKEN` from `~/.claude/settings.json` (LiteLLM); do not read other projects' `.env`.
 A leftover `HTTP_PROXY` makes LiteLLM/ASR/TTS `ConnectTimeout`; `loop.py` adds `*.telos-agent.com` to `NO_PROXY`.
 VAD/ASR/LLM/TTS are ported from UserSimulator. LLM must parse `delta.tool_calls[].function.name` / `.arguments`.
-Contract tests: `python tools/test_controller.py`.
+Contract tests: `.venv/bin/python tools/test_controller.py`.
 
 ## Game (Godot)
 

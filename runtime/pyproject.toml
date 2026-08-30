@@ -14,3 +14,10 @@ dependencies = [
     "volcengine-audio==0.2.4",
     "websockets>=17.0.1",
 ]
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+py-modules = ["asr", "bus", "llm", "loop", "mic", "script", "tts", "vad"]
