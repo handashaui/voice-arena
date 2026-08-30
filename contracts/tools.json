@@ -1,0 +1,82 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "move",
+      "description": "让精灵移动。给 x,y 是走到那个点；给 dx,dy 是沿方向持续走。两种不要混用。新的 move 会覆盖上一次。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "x": {"type": "number", "description": "目标点 x，像素，原点左上"},
+          "y": {"type": "number", "description": "目标点 y，像素，原点左上"},
+          "dx": {"type": "number", "description": "方向 x，与 x/y 互斥"},
+          "dy": {"type": "number", "description": "方向 y，与 x/y 互斥"}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "stop",
+      "description": "立刻停下。不解除蓄力或休息。",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "charge",
+      "description": "开始或停止蓄力。蓄力时不能移动。下一次 cast 按蓄力加成。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "on": {"type": "boolean", "description": "true 开始蓄力，false 取消"}
+        },
+        "required": ["on"],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "rest",
+      "description": "开始或停止休息。休息时回血回蓝，不能移动或放技能。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "on": {"type": "boolean", "description": "true 开始休息，false 起来"}
+        },
+        "required": ["on"],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "cast",
+      "description": "释放技能。默认 fireball。用 dx,dy 瞄准方向，或用 tx,ty 瞄准点。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "skill": {"type": "string", "description": "技能名，默认 fireball"},
+          "dx": {"type": "number", "description": "瞄准方向 x"},
+          "dy": {"type": "number", "description": "瞄准方向 y"},
+          "tx": {"type": "number", "description": "瞄准点 x，与 dx/dy 互斥"},
+          "ty": {"type": "number", "description": "瞄准点 y"},
+          "speed": {"type": "number", "description": "覆盖弹速 px/s"},
+          "damage": {"type": "number", "description": "覆盖伤害"},
+          "lifetime": {"type": "number", "description": "覆盖存活秒"}
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+]

@@ -1,0 +1,21 @@
+# Project agent memory
+
+This file is the project's committed home for project-intrinsic agent knowledge: build, test, release, architecture, and sharp-edge notes that should travel with the code.
+
+- Add durable project-specific notes here as they are discovered through real work.
+
+## va-bus
+
+`contracts/` is the source of truth both lanes implement against, independently.
+Read `contracts/protocol.md` for the wire spec.
+The game loads `contracts/skills.json`.
+The Python controller loads `contracts/tools.json`.
+v1 includes both transports: stdio (NDJSON, logs on stderr) and websocket (one JSON text frame per object).
+Do not invent new message types for new skills; add a row to `skills.json` and keep using `verb: "cast"`.
+
+## Maintaining this file
+
+Keep this file for knowledge useful to almost every future agent session in this project.
+Do not repeat what the codebase already shows; point to the authoritative file or command instead.
+Prefer rewriting or pruning existing entries over appending new ones.
+When updating this file, preserve this bar for all agents and keep entries concise.
