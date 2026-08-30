@@ -15,6 +15,7 @@ from pathlib import Path
 from bus import ROOT, Bus, bind_tool_call, log
 from llm import FakeLlm, Llm
 from loop import bypass_gateway_proxy, load_gateway_key
+from stack import DEFAULT_STACK, available_stacks, load_stack, set_stack
 from script import (
     DEFAULT_PERSONA,
     compact_world,
@@ -52,9 +53,15 @@ LOG_FIELDS = (
 )
 
 
-def resolve_opponent_model(explicit: str | None = None) -> str:
-    raw = (explicit or os.environ.get("VA_OPPONENT_MODEL") or DEFAULT_OPPONENT_MODEL).strip()
-    return raw or FALLBACK_OPPONENT_MODEL
+def resolve_opponent_model(explicit: str | None = None, stack: dict | None = None) -> str:
+    raw = (explicit or os.environ.get("VA_OPPONENT_MODEL") or "").strip()
+    if raw:
+        return raw
+    if stack:
+        stacked = str(((stack.get("trainer_llm") or {}).get("model") or "")).strip()
+        if stacked:
+            return stacked
+    return DEFAULT_OPPONENT_MODEL or FALLBACK_OPPONENT_MODEL
 
 
 def load_trainer_prompt(actor: str, persona_id: str) -> str:
@@ -85,7 +92,13 @@ def parse_args(argv=None):
     p.add_argument("--stub", action="store_true", help="talk to tools/stub_bus.py instead of a running game")
     p.add_argument("--fake-llm", action="store_true")
     p.add_argument("--once", action="store_true", help="one decision after the first snapshot, then exit")
-    p.add_argument("--model", default=None, help="gateway model id; default VA_OPPONENT_MODEL or qwen3.7-flash")
+    p.add_argument("--model", default=None, help="gateway model id; default VA_OPPONENT_MODEL or stack trainer_llm.model")
+    stack_names = ", ".join(available_stacks()) or DEFAULT_STACK
+    p.add_argument(
+        "--stack",
+        default=DEFAULT_STACK,
+        help=f"named stack in configs/stacks/<name>.yaml ({stack_names}; default {DEFAULT_STACK})",
+    )
     p.add_argument("--log-dir", default=None, help="JSONL directory (default data/battles)")
     p.add_argument("--cadence", type=float, default=CADENCE_S, help="LLM tick seconds, clamped to 0.4-0.8")
     try:
@@ -100,7 +113,11 @@ def parse_args(argv=None):
         choices=choices,
         help="persona id for e1 (default fox)",
     )
-    return p.parse_args(argv)
+    args = p.parse_args(argv)
+    stack = load_stack(args.stack)
+    set_stack(stack)
+    args.stack_cfg = stack
+    return args
 
 
 def stub_cmd() -> list[str]:
@@ -294,7 +311,7 @@ async def run(args):
 
     cadence = min(CADENCE_MAX, max(CADENCE_MIN, float(args.cadence)))
     actor = args.actor or "e1"
-    model = "fake" if args.fake_llm else resolve_opponent_model(args.model)
+    model = "fake" if args.fake_llm else resolve_opponent_model(args.model, getattr(args, "stack_cfg", None))
     prompt = load_trainer_prompt(actor, args.persona)
     row = get_persona(args.persona)
     skill_ids = [str(s) for s in (row.get("skills") or [])]

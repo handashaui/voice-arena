@@ -6,6 +6,7 @@ from pathlib import Path
 
 from openai import AsyncOpenAI
 
+# Current-stack ids. Runtime reads get_stack()["llm"]; these stay as the fallback snapshot.
 BASE_URL = "https://litellm.telos-agent.com/v1"
 MODEL = "dashscope/qwen3.6-27b"
 
@@ -26,15 +27,38 @@ def _parse_args(raw) -> dict:
 
 
 class Llm:
-    def __init__(self, tools=None, model=None, tool_choice="auto", temperature=0.7, max_tokens=None):
+    def __init__(
+        self,
+        tools=None,
+        stack=None,
+        model=None,
+        tool_choice="auto",
+        temperature=None,
+        max_tokens=None,
+    ):
+        from stack import get_stack
+
+        st = stack or get_stack()
+        cfg = st.get("llm") or {}
+        gw = st.get("gateway") or {}
+        self._model = model or cfg.get("model") or MODEL
+        self.model = self._model
+        if temperature is not None:
+            self._temperature = float(temperature)
+        elif cfg.get("temperature") is not None:
+            self._temperature = float(cfg.get("temperature"))
+        else:
+            self._temperature = 0.7
+        self.temperature = self._temperature
+        self._enable_thinking = bool(cfg.get("enable_thinking", False))
+        self._pass_thinking = "enable_thinking" in cfg
+        self._tool_choice = tool_choice
+        self.max_tokens = max_tokens
+        base = cfg.get("base_url") or gw.get("base_url") or BASE_URL
         self._client = AsyncOpenAI(
-            base_url=BASE_URL, api_key=os.environ["LITELLM_API_KEY"]
+            base_url=base, api_key=os.environ["LITELLM_API_KEY"]
         )
         self._tools = tools if tools is not None else _TOOLS
-        self.model = model or MODEL
-        self._tool_choice = tool_choice
-        self.temperature = temperature
-        self.max_tokens = max_tokens
 
     async def stream(self, messages: list[dict]):
         """流式产出可见文本(str) 或完整 tool_call(dict: name/arguments)。
@@ -43,13 +67,13 @@ class Llm:
         的 SSE 读法相同；不把 tool_call 当成挂断。
         """
         kwargs = {
-            "model": self.model,
+            "model": self._model,
             "messages": messages,
             "stream": True,
-            "temperature": self.temperature,
+            "temperature": self._temperature,
             "tools": self._tools,
             "tool_choice": self._tool_choice,
-            "extra_body": {"enable_thinking": False},
+            "extra_body": {"enable_thinking": self._enable_thinking if self._pass_thinking else False},
         }
         if self.max_tokens is not None:
             kwargs["max_tokens"] = self.max_tokens

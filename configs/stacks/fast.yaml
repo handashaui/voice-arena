@@ -1,0 +1,99 @@
+# Probed small/fast playtest stack.
+# LLM is the only model swap that beat current on this key.
+# ASR/TTS stay on the proven live streaming ids; 音色 uses v1 listen defaults.
+name: fast
+gateway:
+  base_url: https://litellm.telos-agent.com/v1
+  key_env:
+    - LITELLM_API_KEY
+    - ANTHROPIC_AUTH_TOKEN
+  no_proxy:
+    - localhost
+    - 127.0.0.1
+    - .telos-agent.com
+    - litellm.telos-agent.com
+mic:
+  device: default
+  sample_rate: 16000
+  frame: 512
+  preroll_frames: 30
+vad:
+  impl: silero
+  window: 512
+  active_ms: 100
+  silence_ms: 300
+  on_prob: 0.7
+asr:
+  provider: volcengine
+  model: volcengine/doubao-asr-sauc-2.0
+  url: wss://litellm.telos-agent.com/doubao/asr/sauc/bigmodel_async
+  language: zh-CN
+  mode: streaming
+  sample_rate: 16000
+  model_name: bigmodel
+llm:
+  provider: dashscope
+  model: dashscope/qwen3.7-flash
+  base_url: https://litellm.telos-agent.com/v1
+  temperature: 0.7
+  enable_thinking: false
+  tools: auto
+trainer_llm:
+  provider: dashscope
+  model: dashscope/qwen3.7-flash
+  base_url: https://litellm.telos-agent.com/v1
+  env: VA_OPPONENT_MODEL
+  enable_thinking: false
+  temperature: 0.4
+  note: runtime/trainer.py reads trainer_llm.model unless VA_OPPONENT_MODEL or --model is set
+tts:
+  provider: fish
+  model: fish-audio/s2.1-pro
+  mode: live
+  url: wss://litellm.telos-agent.com/fish_audio/v1/tts/live?model=s2.1-pro
+  sample_rate: 16000
+  format: pcm
+  latency: balanced
+  chunk_length: 100
+  voice: 6e11bc618a194622a80f2cd42f565761
+voices:
+  fox:
+    default: female
+    female:
+      key: fox-female
+      label: 噜妹
+      reference_id: 6e11bc618a194622a80f2cd42f565761
+    male:
+      key: fox-male
+      label: 活泼少年
+      reference_id: 1d22153de73c44758463bf4120759c7f
+  owl:
+    default: female
+    female:
+      key: owl-female
+      label: 傲娇学妹
+      reference_id: a1600a7b5e544805bfc5a71b5be8fc9e
+    male:
+      key: owl-male
+      label: 动漫男
+      reference_id: b5dccb710011463ca79f884d830e2c79
+  weasel:
+    default: male
+    female:
+      key: weasel-female
+      label: 带刺少女
+      reference_id: e4a00c17e33a48d6baf7f17667637d55
+    male:
+      key: weasel-male
+      label: 热血少年
+      reference_id: a4820cddb419424eba5b22a2cbed747a
+bus:
+  transport: ws
+  actor: c1
+  opponent: e1
+  url: ws://127.0.0.1:9080
+image_gen:
+  provider: gemini
+  model: gemini/gemini-2.5-flash-image
+  base_url: https://litellm.telos-agent.com/v1
+  note: art pipeline only; not in the play loop

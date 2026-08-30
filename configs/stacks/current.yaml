@@ -1,0 +1,98 @@
+# Exact live player lane as of this PR.
+# Fallback that must keep working. Do not "improve" ids here.
+name: current
+gateway:
+  base_url: https://litellm.telos-agent.com/v1
+  key_env:
+    - LITELLM_API_KEY
+    - ANTHROPIC_AUTH_TOKEN
+  no_proxy:
+    - localhost
+    - 127.0.0.1
+    - .telos-agent.com
+    - litellm.telos-agent.com
+mic:
+  device: default
+  sample_rate: 16000
+  frame: 512
+  preroll_frames: 30
+vad:
+  impl: silero
+  window: 512
+  active_ms: 100
+  silence_ms: 300
+  on_prob: 0.7
+asr:
+  provider: volcengine
+  model: volcengine/doubao-asr-sauc-2.0
+  url: wss://litellm.telos-agent.com/doubao/asr/sauc/bigmodel_async
+  language: zh-CN
+  mode: streaming
+  sample_rate: 16000
+  model_name: bigmodel
+llm:
+  provider: dashscope
+  model: dashscope/qwen3.6-27b
+  base_url: https://litellm.telos-agent.com/v1
+  temperature: 0.7
+  enable_thinking: false
+  tools: auto
+trainer_llm:
+  provider: dashscope
+  model: dashscope/qwen3.7-flash
+  base_url: https://litellm.telos-agent.com/v1
+  env: VA_OPPONENT_MODEL
+  enable_thinking: false
+  temperature: 0.4
+  note: runtime/trainer.py reads trainer_llm.model unless VA_OPPONENT_MODEL or --model is set
+tts:
+  provider: fish
+  model: fish-audio/s2.1-pro
+  mode: live
+  url: wss://litellm.telos-agent.com/fish_audio/v1/tts/live?model=s2.1-pro
+  sample_rate: 16000
+  format: pcm
+  latency: balanced
+  chunk_length: 100
+  voice: e80ea225770f42f79d50aa98be3cedfc
+voices:
+  fox:
+    default: female
+    female:
+      key: fox-female
+      label: current-hardcoded
+      reference_id: e80ea225770f42f79d50aa98be3cedfc
+    male:
+      key: fox-male
+      label: current-hardcoded
+      reference_id: e80ea225770f42f79d50aa98be3cedfc
+  owl:
+    default: female
+    female:
+      key: owl-female
+      label: current-hardcoded
+      reference_id: e80ea225770f42f79d50aa98be3cedfc
+    male:
+      key: owl-male
+      label: current-hardcoded
+      reference_id: e80ea225770f42f79d50aa98be3cedfc
+  weasel:
+    default: male
+    female:
+      key: weasel-female
+      label: current-hardcoded
+      reference_id: e80ea225770f42f79d50aa98be3cedfc
+    male:
+      key: weasel-male
+      label: current-hardcoded
+      reference_id: e80ea225770f42f79d50aa98be3cedfc
+bus:
+  transport: ws
+  actor: c1
+  opponent: e1
+  url: ws://127.0.0.1:9080
+image_gen:
+  provider: gemini
+  model: gemini/gemini-2.5-flash-image
+  base_url: https://litellm.telos-agent.com/v1
+  note: art pipeline only; not in the play loop
