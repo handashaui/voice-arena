@@ -9,17 +9,19 @@ const DEFAULT_PERSONA := "fox"
 const _CreatureGD := preload("res://creature.gd")
 const _ProjectileGD := preload("res://projectile.gd")
 const PROJ_DEFAULTS := {
-	"speed": 640.0,
-	"damage": 20.0,
-	"lifetime": 2.0,
-	"radius": 12.0,
-	"mp_cost": 10.0,
+	"speed": 400.0,
+	"damage": 16.0,
+	"lifetime": 2.8,
+	"radius": 14.0,
+	"mp_cost": 12.0,
 	"hp_cost": 0.0,
 	"pierce": 0,
 	"homing": false,
 	"knockback": 0.0,
 	"friendly_fire": false,
+	"min_charge": 0.0,
 }
+const CLASH_RATIO := 1.5
 
 var skills := {}
 var personas := {}
@@ -64,6 +66,7 @@ func _physics_process(delta: float) -> void:
 	if bus:
 		bus.service_physics()
 	_tick_windups(delta)
+	_tick_clashes()
 
 
 func _build_arena() -> void:
@@ -143,9 +146,10 @@ func _load_skills() -> void:
 		printerr("va-bus: could not load skills.json at %s, using fireball fallback" % path)
 		skills = {
 			"fireball": {
-				"kind": "projectile", "speed": 640, "damage": 20, "lifetime": 2.0, "radius": 12,
-				"mp_cost": 10, "hp_cost": 0, "pierce": 0, "homing": false,
-				"knockback": 160, "friendly_fire": false, "cooldown": 0.6, "windup": 0.15,
+				"kind": "projectile", "speed": 400, "damage": 16, "lifetime": 2.8, "radius": 14,
+				"mp_cost": 12, "hp_cost": 0, "pierce": 0, "homing": false,
+				"knockback": 120, "friendly_fire": false, "cooldown": 0.8, "windup": 0.45,
+				"min_charge": 0.5,
 			}
 		}
 
@@ -162,9 +166,9 @@ func _load_personas() -> void:
 			"fox": {
 				"id": "fox",
 				"name": "火狐",
-				"stats": {"hp_max": 100, "mp_max": 50, "move_speed": 320},
+				"stats": {"hp_max": 100, "mp_max": 50, "move_speed": 200},
 				"locomotion": {"fly": false, "jump": true},
-				"skills": ["fireball", "iron_claw"],
+				"skills": ["fireball", "iron_claw", "spark"],
 			}
 		}
 
@@ -287,6 +291,8 @@ func _spawn_creatures() -> void:
 	e1.setup("e1", 1, Vector2(980, 360), Vector2.LEFT, _tex_enemy, false, Vector2(ARENA_W, ARENA_H), _chroma)
 	add_child(e1)
 	creatures["e1"] = e1
+	if personas.has(DEFAULT_PERSONA):
+		e1.apply_persona(personas[DEFAULT_PERSONA], true)
 
 
 func _build_hud() -> void:
@@ -412,7 +418,7 @@ func _verb_move(c, p: Dictionary, epoch: int) -> Dictionary:
 	if p.has("speed"):
 		if not _is_num(p["speed"]) or not is_finite(float(p["speed"])):
 			return _ack(false, "move", epoch, c.eid, "bad_args", "speed not finite")
-		speed = clampf(float(p["speed"]), 0.0, 480.0)
+		speed = clampf(float(p["speed"]), Creature.MOVE_SPEED_MIN, Creature.MOVE_SPEED_MAX)
 	if has_pt:
 		if not p.has("x") or not p.has("y") or not _is_num(p["x"]) or not _is_num(p["y"]):
 			return _ack(false, "move", epoch, c.eid, "bad_args", "x and y required")
@@ -468,6 +474,11 @@ func _verb_cast(c, p: Dictionary, epoch: int) -> Dictionary:
 		return _ack(false, "cast", epoch, c.eid, "insufficient_mp", "mp %s < %s" % [c.mp, mp_cost])
 	if c.hp < hp_cost:
 		return _ack(false, "cast", epoch, c.eid, "insufficient_hp", "hp %s < %s" % [c.hp, hp_cost])
+	var min_charge := 0.0
+	if typeof(skills[skill]) == TYPE_DICTIONARY:
+		min_charge = float(skills[skill].get("min_charge", 0.0))
+	if c.charge + 0.0001 < min_charge:
+		return _ack(false, "cast", epoch, c.eid, "insufficient_charge", "charge %s < %s" % [c.charge, min_charge])
 	var origin_res := _resolve_origin(c, p)
 	if not origin_res["ok"]:
 		return _ack(false, "cast", epoch, c.eid, origin_res["code"], origin_res["msg"])
@@ -552,9 +563,9 @@ func _execute_skill(job: Dictionary) -> void:
 
 func _skill_tex(skill: String) -> Texture2D:
 	match skill:
-		"tornado":
+		"tornado", "gust":
 			return _tex_tornado
-		"iron_claw", "flurry", "dash_cut":
+		"iron_claw", "flurry", "dash_cut", "dart":
 			return _tex_melee
 		_:
 			return _tex_fireball
@@ -659,15 +670,61 @@ func _merge_proj(catalog, override) -> Dictionary:
 	var desc := PROJ_DEFAULTS.duplicate(true)
 	if typeof(catalog) == TYPE_DICTIONARY:
 		for k in catalog.keys():
-			if k in ["cooldown", "windup", "name", "kind"]:
+			if k in ["cooldown", "name"]:
 				continue
 			desc[k] = catalog[k]
 	if typeof(override) == TYPE_DICTIONARY:
 		for k in override.keys():
-			if k in ["cooldown", "windup", "name", "kind"]:
+			if k in ["cooldown", "name", "kind", "min_charge"]:
 				continue
 			desc[k] = override[k]
 	return desc
+
+
+func _tick_clashes() -> void:
+	if not has_node("Projectiles"):
+		return
+	var projs: Array = []
+	for node in $Projectiles.get_children():
+		if node.is_in_group("projectile") and node.travel and str(node.proj_state) != "dead":
+			projs.append(node)
+	var n := projs.size()
+	for i in n:
+		var a = projs[i]
+		if str(a.proj_state) == "dead":
+			continue
+		for j in range(i + 1, n):
+			var b = projs[j]
+			if str(b.proj_state) == "dead":
+				continue
+			resolve_projectile_clash(a, b)
+
+
+func resolve_projectile_clash(a, b) -> void:
+	if a == null or b == null:
+		return
+	if str(a.proj_state) == "dead" or str(b.proj_state) == "dead":
+		return
+	if not a.travel or not b.travel:
+		return
+	if int(a.team) == int(b.team):
+		return
+	var reach: float = float(a.radius) + float(b.radius)
+	if a.position.distance_to(b.position) > reach:
+		return
+	var pa: float = a.clash_power()
+	var pb: float = b.clash_power()
+	var lo: float = minf(pa, pb)
+	var hi: float = maxf(pa, pb)
+	if lo <= 0.0001:
+		return
+	if hi / lo <= CLASH_RATIO:
+		a.fizzle()
+		b.fizzle()
+	elif pa < pb:
+		a.fizzle()
+	else:
+		b.fizzle()
 
 
 func _resolve_origin(c, p: Dictionary) -> Dictionary:

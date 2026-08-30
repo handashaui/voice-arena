@@ -3,6 +3,11 @@
 This file is the only human-readable source of truth for combat and locomotion numbers.
 Captain will fine-tune from play; these values kill the v1 nonsense (full-map blink, a fireball that cannot catch a runner, a hop that hits the 720 px ceiling).
 
+Voice plus LLM is on the order of a second.
+The arena rhythm must stay slow enough that a spoken line can still catch a runner.
+Spacing, charge, and windup matter.
+Do not fill the field with instant KO.
+
 Wire format stays in `contracts/protocol.md`.
 Live catalog rows live in `contracts/skills.json`.
 Creature constants live in `game/creature.gd`.
@@ -34,19 +39,19 @@ Walk can use the full floor; a hop must not.
 ## Locomotion
 
 Voice plus LLM is on the order of a second.
-A 1280 px dash in that window is a teleport, so the default run is a four-second stage cross, not a blink.
+A 1280 px dash in that window is a teleport, so the default run is a **6.4 s** stage cross, not a blink and not the old 4.0 s fox.
 
 | Band | `move_speed` | Who | Cross 1280 px | Why |
 | --- | --- | --- | --- | --- |
-| slow | 240 px/s | owl (placeholder) | 5.3 s | Distinctly slower than fox. Air mover, not a sprinter. |
-| melee | 290 px/s | weasel (placeholder) | 4.4 s | Between owl and fox. Closes gaps without matching the kiter. |
-| default / fast | 320 px/s | fox, and v1 `c1` with no persona file | 4.0 s | Fox is the fast band. Default creature is the fire-fox, so `DEFAULT_SPEED` is 320. |
+| slow | 150 px/s | owl | 8.5 s | Distinctly slower than fox. Air mover, not a sprinter. |
+| melee | 180 px/s | weasel | 7.1 s | Between owl and fox. Closes gaps without matching the kiter. |
+| default / fast | 200 px/s | fox, and v1 `c1` with no persona file | **6.4 s** | Fox is the fast band. Default creature is the fire-fox, so `DEFAULT_SPEED` is 200. Old 320 px/s (4.0 s) outran a spoken line. |
 | fly | = that persona's `move_speed` | owl | same as owl run | No separate air multiplier. Owl already moves freely in this floating arena. |
 | wire min | 0 px/s | `move.speed` override | - | Stop without the `stop` verb. |
-| wire max | 480 px/s | `move.speed` override | 2.7 s | 1.5× fox. "冲" can hurry. 800 px/s (old clamp) crossed in 1.6 s and felt like a blink. |
+| wire max | 300 px/s | `move.speed` override | 4.3 s | 1.5× fox. "冲" can hurry. Still slower than the old 4.0 s default fox, and nowhere near the old 800 px/s blink. |
 
 Fox / owl / weasel stay in the same order as the persona design (fox fastest, owl slowest, weasel in between).
-The persona-lib draft of fox 480 / weasel 440 / owl 360 was scaled by 2/3 so fireball = 2× fox still takes about one second to cover half the arena.
+Fireball stays **2×** fox (400 px/s) so a charged ball can still catch a runner after ~1 s of voice delay.
 
 ### Jump / hop (not a verb yet)
 
@@ -75,15 +80,31 @@ If a hop is added, it must use these caps so it cannot reach the north wall.
 
 | Field | Value | Why |
 | --- | --- | --- |
-| charge rate | 1.0 / s | Full meter in one spoken "蓄力". Next `cast` does `damage *= (1 + charge)`, so full charge is 2×. |
+| charge rate | 1.0 / s | Full meter in one spoken "蓄力". |
 | charge range | 0..1 | Protocol. |
 | charge idle decay | 2.0 s after leaving `charging` | Dump unused charge so a leftover meter cannot surprise the next line. |
-| charge lock | no move, no rest; `cast` allowed and consumes | Standing still is the cost. |
+| charge lock | no move, no rest; `cast` allowed if the gate passes, then consumes | Standing still is the cost. |
+| heavy `min_charge` | **0.5** | Fireball and tornado refuse `cast` below this (`insufficient_charge`). Half a spoken 蓄力. Spark / gust / dart / melee / dash stay at 0 so there is always a no-charge option. |
+| charge bonus | `damage *= (1 + charge)` | After the gate. Full charge is 2×. Half charge on a 16 dmg fireball is 24, so a 100 HP fox takes several hits, not an instant KO. |
 | rest HP | +15 / s | 100 HP in 6.7 s. You are locked, so this is a retreat, not a shrug. |
-| rest MP | +20 / s | 50 MP in 2.5 s (five default fireballs). |
+| rest MP | +20 / s | 50 MP in 2.5 s (~four default fireballs at 12 mp). |
 | rest lock | no move, no cast; cancels charge (meter dumped) | Protocol `busy` while `resting`. |
 | stun | 0.30 s | One beat of hitstop. Voice cannot usefully act inside it. |
-| knockback decay | 800 px/s | A 160 px/s fireball shove fades in 0.2 s (~20 px of slide, under one body). |
+| knockback decay | 800 px/s | A 120 px/s fireball shove fades in 0.15 s (~12 px of slide, under one body). |
+
+## Projectile clash
+
+Opposite-team **traveling** projectiles whose hit circles overlap.
+Melee hitboxes and dashes do not use this rule.
+
+| Field | Value | Why |
+| --- | --- | --- |
+| `power` | `damage * radius` | One number for the damage/radius band. A fat high-dmg tornado outranks a spark. |
+| similar band | `max(power) / min(power) <= 1.5` (`CLASH_RATIO`) | Fireball (16×14=224) vs gust (12×20=240) is 1.07, so they **both fizzle**. Spark (8×8=64) vs dart (10×8=80) is 1.25, same. |
+| unequal | weaker fizzles, stronger continues | Tornado (28×56=1568) eats a fireball. Not first-hit-wins. |
+| same team | no clash | Two fox sparks can coexist. |
+
+Applied in `game/world.gd` `_tick_clashes` / `resolve_projectile_clash` and `game/projectile.gd` `area_entered`.
 
 ## Per-skill table
 
@@ -92,9 +113,10 @@ If a hop is added, it must use these caps so it cannot reach the north wall.
 
 ### Live on this base
 
-| Skill | kind | windup | range | speed | radius | damage | lifetime | cooldown | knockback | mp | Why |
+| Skill | kind | windup | min_charge | speed | radius | damage | lifetime | cooldown | knockback | mp | Why |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `fireball` | projectile | 0.15 s | 1280 px | **640** px/s | 12 | 20 | 2.0 s | 0.6 s | 160 | 10 | **2× fox move (320)**. Half-arena (640 px) in **1.0 s**. From x=200 a ball reaches x=900 in 1.09 s, well inside the 2.0 s lifetime (max travel 1280 px, enough to hit the far wall). Old 400 px/s matched default move, so a runner could walk away from their own shot. Five shots to kill a 100 HP fox. 0.6 s cd plus 0.15 s windup is one cast per voice beat. |
+| `fireball` | projectile | **0.45 s** | **0.5** | **400** px/s | 14 | 16 | 2.8 s | 0.8 s | 120 | 12 | **2× fox move (200)**. Half-arena (640 px) in **1.6 s**. From x=200 a ball reaches x=900 in 1.75 s, inside the 2.8 s lifetime (max travel 1120 px). Charge=0 is rejected. Half charge → 24 dmg; full → 32 dmg. Several hits to KO a 100 HP fox. Windup is a readable telegraph after the 1 s voice beat. |
+| `spark` | projectile | 0.22 s | 0 | 360 px/s | 8 | 8 | 2.0 s | 0.45 s | 40 | 4 | Fox no-charge poke. Clashes with dart (similar band). Does not clash with fireball (ratio 3.5); the fireball eats it. |
 
 Cast origin is `self` plus 32 px along facing (`ORIGIN_OFFSET`), just outside the 24 px body.
 Omitted projectile fields (a skill that forgets `speed`) fall back to the fireball-ish defaults in `game/world.gd` so a forgotten row still arrives instead of crawling.
@@ -103,42 +125,50 @@ Omitted projectile fields (a skill that forgets `speed`) fall back to the fireba
 
 These rows are in `contracts/skills.json` and execute as `melee` / `dash` / `projectile`.
 
-| Skill | kind | windup | range | speed | radius | damage | lifetime / duration | cooldown | knockback | mp | Why |
+| Skill | kind | windup | min_charge | speed | radius | damage | lifetime / duration | cooldown | knockback | mp | Why |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `iron_claw` | melee | 0.00 s | 72 px | 0 | 28 | 16 | 0.10 s | 0.35 s | 50 | 6 | Fox off-ball poke. Zero windup. Reach is 3 body radii, not a screen swipe. |
-| `eagle_strike` | dash | 0.12 s | dash | 320 px/s | 28 | 24 | **3.0 s** dash | 2.0 s | 40 | 16 | Design-locked 3 s dive. 320×3 = 960 px (three-quarters of the arena), not the 640×3 = 1920 px draft that wraps the map. |
+| `iron_claw` | melee | 0.12 s | 0 | 0 | 28 | 16 | 0.12 s | 0.40 s | 50 | 6 | Fox off-ball poke. Short windup. Reach 72 px is 3 body radii, not a screen swipe. |
+| `eagle_strike` | dash | 0.30 s | 0 | 200 px/s | 28 | 22 | **3.0 s** dash | 2.0 s | 40 | 16 | Design-locked 3 s dive. 200×3 = 600 px, under half the old 960 px wrap. Telegraph 0.30 s so a spoken sidestep can still matter. |
 | `eagle_strike` up-kick | dash end | - | - | 480 px/s (-y) | - | (same hit) | gravity hop | - | - | - | `v^2 / 2g` = 72 px with `HOP_GRAVITY` 1600. Old 720 px/s with no gravity was the ceiling bug. |
-| `tornado` | projectile | 0.28 s | 770 px | 220 px/s | 56 | 36 | 3.5 s | 1.6 s | 120 | 18 | Slow hazard, fat radius, high damage. 220 < owl 240, so you can walk out of it. 220×3.5 = 770 px reaches x=900 from a x=200 spawn (needed 700). Draft 160×3.5 = 560 died short. |
-| `flurry` | melee | 0.05 s | 52 px | 0 | 24 | 8 × 3 hits | 0.24 s | 0.35 s | 20 | 8 | Weasel fastest cadence. Short stick, three ticks, ~24 total if all connect. |
-| `dash_cut` | dash | 0.08 s | 60 px (then melee) | 640 px/s | 26 | 20 | 0.22 s | 0.65 s | 60 | 10 | Gap closer, not a teleport. 640×0.22 = 141 px. Longer cd than 连斩. |
+| `tornado` | projectile | 0.55 s | **0.5** | 140 px/s | 56 | 28 | 5.0 s | 1.8 s | 100 | 18 | Slow hazard, fat radius, needs charge. 140 < owl 150, so you can walk out of it. 140×5.0 = 700 px reaches past x=900 from a x=232 origin. Power 1568 eats fireballs. |
+| `gust` | projectile | 0.32 s | 0 | 280 px/s | 20 | 12 | 2.4 s | 0.70 s | 200 | 8 | Owl no-charge mid shot. Power 240 vs fireball 224 → both fizzle. High knockback, low damage. |
+| `flurry` | melee | 0.12 s | 0 | 0 | 24 | 8 × 3 hits | 0.28 s | 0.40 s | 20 | 8 | Weasel fastest cadence. Short stick, three ticks, ~24 total if all connect. |
+| `dash_cut` | dash | 0.20 s | 0 | 400 px/s | 26 | 18 | 0.28 s | 0.75 s | 60 | 10 | Gap closer, not a teleport. 400×0.28 = 112 px. Longer cd than 连斩. |
+| `dart` | projectile | 0.20 s | 0 | 380 px/s | 8 | 10 | 1.8 s | 0.40 s | 30 | 5 | Weasel no-charge throw. Power 80 clashes with spark (64). Fireball eats it. |
 
 ## Fox / owl / weasel overrides
 
-`contracts/personas.json` uses these stats (not the 480/440/360 draft):
+`contracts/personas.json` uses these stats:
 
 | id | name | `move_speed` | hp | mp | fly | jump | skills |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `fox` | 火狐 | 320 (fast / default) | 100 | 50 | no | yes | `fireball`, `iron_claw` |
-| `owl` | 猫头鹰 | 240 (slow); fly speed 240 | 70 | 60 | yes | no | `eagle_strike`, `tornado` |
-| `weasel` | 迅貂 | 290 (melee) | 120 | 40 | no | yes | `flurry`, `dash_cut` |
+| `fox` | 火狐 | 200 (fast / default) | 100 | 50 | no | yes | `fireball`, `iron_claw`, `spark` |
+| `owl` | 猫头鹰 | 150 (slow); fly speed 150 | 70 | 60 | yes | no | `eagle_strike`, `tornado`, `gust` |
+| `weasel` | 迅貂 | 180 (melee) | 120 | 40 | no | yes | `flurry`, `dash_cut`, `dart` |
 
-v1 `c1` without a persona bind keeps fox numbers (`DEFAULT_SPEED` 320, hp 100, mp 50).
+v1 `c1` without a persona bind keeps fox numbers (`DEFAULT_SPEED` 200, hp 100, mp 50).
+How to use a kit is the player's voice idea.
+Do not script combos in the persona prompt.
 
 ## Derived checks (acceptance)
 
 These are the numbers `tools/tune_check.py` proves against a real headless Godot:
 
-1. Default `move` (no `speed` override) reports ~320 px/s, not 400/800/1280.
-   One second of run covers ~320 px, so 1280 px is about four seconds, not a blink.
-2. A `fireball` spawned at x=200, aimed +x, reaches x≈900 with ttl left.
-   700 px / 640 px/s = 1.09 s < 2.0 s lifetime.
-3. Hop is not on the wire.
+1. Default `move` (no `speed` override) reports ~200 px/s, not 320/400/800/1280.
+   One second of run covers ~200 px, so 1280 px is about **6.4 s**, slower than the old 4.0 s fox.
+2. A `fireball` `cast` with `charge=0` is rejected (`ok: false`, `insufficient_charge`).
+3. After charge >= 0.5, a `fireball` spawned at x=200, aimed +x, reaches x≈900 with ttl left.
+   700 px / 400 px/s = 1.75 s < 2.8 s lifetime.
+4. Two opposite-team fireballs that overlap both despawn (similar-power clash).
+5. `spark` is in `skills.json` and fox can `cast` it with charge=0.
+6. Hop is not on the wire.
    Kinematic cap: 120 px peak, spawn y=360 → 240, far below 720 and below the north wall.
 
 Measured (headless, this PR):
 
-- default move `vel=320.0` px/s, ~373 px in 1.05 s, stage-cross 4.0 s
-- fireball `speed=640.0`, reached x=904 with `ttl_left=0.90` s
+- default move `vel=200.0` px/s, ~217 px in 1.05 s, stage-cross **6.4 s** (was 4.0 s)
+- fireball `speed=400.0`, `min_charge=0.5`, reached x=909 with `ttl_left=1.13` s
+- similar-power clash: both fireballs fizzled on overlap
 
 ## Code map
 
@@ -150,5 +180,7 @@ Measured (headless, this PR):
 | Fireball and persona skill rows | `contracts/skills.json` |
 | Persona stats / kit | `contracts/personas.json` |
 | Projectile omitted defaults / origin offset | `game/world.gd` `PROJ_DEFAULTS`, `ORIGIN_OFFSET` |
-| Cast windup | `contracts/skills.json` `windup` → `Creature.begin_cast` |
+| Cast windup | `contracts/skills.json` `windup` → `_merge_proj` copies it → `Creature.begin_cast` |
+| Charge gate | `contracts/skills.json` `min_charge` → `game/world.gd` `_verb_cast` |
+| Projectile clash | `game/world.gd` `CLASH_RATIO` / `_tick_clashes`, `game/projectile.gd` |
 | Wire examples | `contracts/protocol.md` (must match this file) |

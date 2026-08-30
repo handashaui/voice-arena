@@ -2,8 +2,11 @@
 """Headless feel check against the real Godot arena.
 
 Proves the docs/params.md gates:
-  - default move is ~320 px/s (does not cross 1280 px in a blink)
-  - a fireball spawned at x=200 reaches x=900 before expiry
+  - default move is ~200 px/s (stage-cross 6.4 s, slower than the old 4.0 s)
+  - fireball cast at charge=0 is rejected
+  - fireball after min_charge reaches x=900 before expiry
+  - two similar-power opposite-team fireballs fizzle both
+  - spark is in the fox kit and casts without charge
   - hop is not on the wire; JUMP_HEIGHT_MAX stays well below 720
 
 Usage:
@@ -25,14 +28,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bus_drive as bd  # noqa: E402
 
 
-MOVE_EXPECT = 320.0
+MOVE_EXPECT = 200.0
 MOVE_TOL = 40.0
-FIREBALL_EXPECT = 640.0
+OLD_CROSS_S = 4.0
+FIREBALL_EXPECT = 400.0
 FIREBALL_TOL = 50.0
 FIREBALL_HIT_X = 900.0
+FIREBALL_MIN_CHARGE = 0.5
 JUMP_HEIGHT_MAX = 120.0
 ARENA_H = 720.0
 SPAWN_Y = 360.0
+NEW_SKILLS = ("spark", "gust", "dart")
 
 
 def fail(msg: str) -> None:
@@ -48,7 +54,6 @@ def read_const(path: Path, name: str) -> float:
     text = path.read_text(encoding="utf-8")
     m = re.search(r"const %s := ([0-9.]+)" % re.escape(name), text)
     if not m:
-        # DEFAULT_SPEED := SPEED_FAST
         alias = re.search(r"const %s := ([A-Z_]+)" % re.escape(name), text)
         if alias:
             return read_const(path, alias.group(1))
@@ -58,12 +63,38 @@ def read_const(path: Path, name: str) -> float:
 
 def static_checks() -> None:
     skills = json.loads((ROOT / "contracts" / "skills.json").read_text(encoding="utf-8"))
+    personas = json.loads((ROOT / "contracts" / "personas.json").read_text(encoding="utf-8"))
     fb = skills["fireball"]
     if abs(float(fb["speed"]) - FIREBALL_EXPECT) > 0.1:
         fail("skills.json fireball.speed=%s want %s" % (fb["speed"], FIREBALL_EXPECT))
-    if float(fb["lifetime"]) < 1.2:
+    if abs(float(fb.get("min_charge", 0)) - FIREBALL_MIN_CHARGE) > 0.001:
+        fail("skills.json fireball.min_charge=%s want %s" % (fb.get("min_charge"), FIREBALL_MIN_CHARGE))
+    if float(fb["lifetime"]) < 1.8:
         fail("skills.json fireball.lifetime=%s too short to reach x=900" % fb["lifetime"])
-    ok("skills.json fireball speed=%s lifetime=%s" % (fb["speed"], fb["lifetime"]))
+    ok("skills.json fireball speed=%s lifetime=%s min_charge=%s" % (fb["speed"], fb["lifetime"], fb["min_charge"]))
+
+    for sid in NEW_SKILLS:
+        if sid not in skills:
+            fail("skills.json missing %s" % sid)
+        if str(skills[sid].get("kind")) != "projectile":
+            fail("%s kind=%s want projectile" % (sid, skills[sid].get("kind")))
+    if "spark" not in personas["fox"]["skills"]:
+        fail("fox kit missing spark: %s" % personas["fox"]["skills"])
+    if "gust" not in personas["owl"]["skills"]:
+        fail("owl kit missing gust: %s" % personas["owl"]["skills"])
+    if "dart" not in personas["weasel"]["skills"]:
+        fail("weasel kit missing dart: %s" % personas["weasel"]["skills"])
+    ok("new skills spark/gust/dart in catalog + persona kits")
+
+    fox_speed = float(personas["fox"]["stats"]["move_speed"])
+    if abs(fox_speed - MOVE_EXPECT) > 0.1:
+        fail("personas.json fox move_speed=%s want %s" % (fox_speed, MOVE_EXPECT))
+    if abs(float(fb["speed"]) - 2 * fox_speed) > 0.1:
+        fail("fireball is not 2x fox move")
+    cross = 1280.0 / fox_speed
+    if cross <= OLD_CROSS_S:
+        fail("fox stage-cross %.2fs is not slower than old %.1fs" % (cross, OLD_CROSS_S))
+    ok("fox move=%s stage-cross=%.1fs (old %.1fs)" % (fox_speed, cross, OLD_CROSS_S))
 
     creature = ROOT / "game" / "creature.gd"
     speed = read_const(creature, "DEFAULT_SPEED")
@@ -73,8 +104,11 @@ def static_checks() -> None:
     if abs(jump - JUMP_HEIGHT_MAX) > 0.1:
         fail("creature.gd JUMP_HEIGHT_MAX=%s want %s" % (jump, JUMP_HEIGHT_MAX))
     cap = read_const(creature, "MOVE_SPEED_MAX")
-    if cap > 500.0:
+    if cap > 400.0:
         fail("MOVE_SPEED_MAX=%s still allows a blink" % cap)
+    world = (ROOT / "game" / "world.gd").read_text(encoding="utf-8")
+    if "CLASH_RATIO" not in world:
+        fail("world.gd missing CLASH_RATIO")
     ok("creature.gd move=%s jump_cap=%s move_max=%s" % (speed, jump, cap))
 
     peak_y = SPAWN_Y - jump
@@ -106,16 +140,28 @@ def drain_states(bus, seconds: float) -> list:
     return out
 
 
-def act(bus, seq: list, verb: str, epoch: int, extra: dict) -> dict:
+def act(bus, seq: list, verb: str, epoch: int, extra: dict, expect_ok: bool = True) -> dict:
     seq[0] += 1
     eid = "c-%06d" % seq[0]
-    payload = {"verb": verb, "epoch": epoch, "actor": "c1"}
+    payload = {"verb": verb, "epoch": epoch, "actor": extra.get("actor", "c1")}
     payload.update(extra)
     bus.send(bd.envelope("action", eid, payload))
     ack = bd.drain_until(bus, lambda m: m.get("type") == "ack" and m.get("id") == eid, 4.0)
-    if not ack["payload"].get("ok"):
+    ok_flag = bool(ack["payload"].get("ok"))
+    if expect_ok and not ok_flag:
         fail("ack %s not ok: %s" % (verb, ack["payload"]))
+    if not expect_ok and ok_flag:
+        fail("ack %s unexpectedly ok: %s" % (verb, ack["payload"]))
     return ack
+
+
+def charge_until(bus, seq: list, seconds: float, actor: str = "c1", epoch: int = 9) -> None:
+    act(bus, seq, "charge", epoch, {"on": True, "actor": actor})
+    drain_states(bus, seconds)
+    st = wait_state(bus)
+    ch = float(creature(st, actor).get("charge", 0.0))
+    if ch + 0.02 < FIREBALL_MIN_CHARGE:
+        fail("%s charge after %.2fs is %s, want >= %s" % (actor, seconds, ch, FIREBALL_MIN_CHARGE))
 
 
 def live_checks(bus) -> None:
@@ -126,7 +172,7 @@ def live_checks(bus) -> None:
         return "c-%06d" % seq[0]
 
     hid = cid()
-    bus.send(bd.envelope("hello", hid, {"role": "controller", "protocol": 1, "actor": "c1"}))
+    bus.send(bd.envelope("hello", hid, {"role": "controller", "protocol": 1, "actor": "c1", "persona": "fox"}))
     hello = bd.wait_type(bus, "hello_ok", 30.0)
     arena = hello.get("payload", {}).get("arena", {})
     if arena.get("w") != 1280 or arena.get("h") != 720:
@@ -138,7 +184,19 @@ def live_checks(bus) -> None:
     x0 = float(c0["pos"][0])
     ok("c1 start pos=%s" % c0["pos"])
 
-    act(bus, seq, "move", 1, {"dx": 1.0, "dy": 0.0})
+    denied = act(
+        bus,
+        seq,
+        "cast",
+        1,
+        {"skill": "fireball", "aim": {"dx": 1.0, "dy": 0.0}},
+        expect_ok=False,
+    )
+    if denied["payload"].get("code") != "insufficient_charge":
+        fail("fireball at charge=0 code=%s want insufficient_charge" % denied["payload"].get("code"))
+    ok("fireball cast at charge=0 rejected insufficient_charge")
+
+    act(bus, seq, "move", 2, {"dx": 1.0, "dy": 0.0})
     samples = drain_states(bus, 1.05)
     if len(samples) < 8:
         fail("too few state samples: %s" % len(samples))
@@ -147,22 +205,23 @@ def live_checks(bus) -> None:
     vx = float(c1["vel"][0])
     dt = 1.05
     dx = x1 - x0
-    # vel is the live number; dx/dt catches a teleport even if vel is a lie
     if not (MOVE_EXPECT - MOVE_TOL <= vx <= MOVE_EXPECT + MOVE_TOL):
         fail("default move vel.x=%s want ~%s" % (vx, MOVE_EXPECT))
-    if dx > 500.0:
+    if dx > 400.0:
         fail("1s default move covered %.1f px (blink)" % dx)
-    if dx < 200.0:
+    if dx < 120.0:
         fail("1s default move covered only %.1f px (stuck?)" % dx)
     cross_s = 1280.0 / max(vx, 1.0)
+    if cross_s <= OLD_CROSS_S:
+        fail("stage cross in %.2fs is not slower than old %.1fs" % (cross_s, OLD_CROSS_S))
     if cross_s < 2.5:
         fail("stage cross in %.2fs is a blink" % cross_s)
     ok("default move vel=%.1f px/s  dx=%.1f in %.2fs  stage-cross=%.1fs" % (vx, dx, dt, cross_s))
 
-    act(bus, seq, "stop", 1, {})
-    act(bus, seq, "move", 2, {"x": 200.0, "y": 360.0})
+    act(bus, seq, "stop", 2, {})
+    act(bus, seq, "move", 3, {"x": 200.0, "y": 360.0})
     arrived = None
-    deadline = time.time() + 4.0
+    deadline = time.time() + 6.0
     while time.time() < deadline:
         st = wait_state(bus, 1.0)
         pos = creature(st)["pos"]
@@ -171,13 +230,50 @@ def live_checks(bus) -> None:
             break
     if arrived is None:
         fail("did not return to (200,360)")
-    act(bus, seq, "stop", 2, {})
+    act(bus, seq, "stop", 3, {})
+    act(bus, seq, "move", 3, {"actor": "e1", "x": 980.0, "y": 120.0})
+    parked = None
+    deadline = time.time() + 6.0
+    while time.time() < deadline:
+        st = wait_state(bus, 1.0)
+        pos = creature(st, "e1")["pos"]
+        if abs(float(pos[1]) - 120.0) <= 14.0:
+            parked = st
+            break
+    if parked is None:
+        fail("e1 did not park off the fireball lane")
+    act(bus, seq, "stop", 3, {"actor": "e1"})
 
+    spark_ack = act(
+        bus,
+        seq,
+        "cast",
+        4,
+        {"skill": "spark", "origin": [200.0, 360.0], "aim": {"dx": 1.0, "dy": 0.0}},
+    )
+    if not spark_ack["payload"].get("ok"):
+        fail("fox spark cast failed: %s" % spark_ack["payload"])
+    spark_seen = False
+    t_end = time.time() + 1.6
+    while time.time() < t_end:
+        msg = bus.recv(0.2)
+        if msg is None or msg.get("type") != "state":
+            continue
+        kinds = [e.get("kind") for e in msg["payload"].get("entities", []) if e.get("type") == "projectile"]
+        if "spark" in kinds:
+            spark_seen = True
+            break
+    if not spark_seen:
+        fail("fox spark never appeared in state")
+    ok("fox can cast spark without charge")
+    drain_states(bus, 2.2)
+
+    charge_until(bus, seq, 0.85, actor="c1", epoch=5)
     act(
         bus,
         seq,
         "cast",
-        3,
+        5,
         {"skill": "fireball", "origin": [200.0, 360.0], "aim": {"dx": 1.0, "dy": 0.0}},
     )
     hit_x: Optional[float] = None
@@ -185,12 +281,16 @@ def live_checks(bus) -> None:
     max_x = 200.0
     last_speed = 0.0
     expired_before_hit = False
-    t_end = time.time() + 2.6
+    t_end = time.time() + 4.5
     while time.time() < t_end:
         msg = bus.recv(0.2)
         if msg is None or msg.get("type") != "state":
             continue
-        projs = [e for e in msg["payload"].get("entities", []) if e.get("type") == "projectile"]
+        projs = [
+            e
+            for e in msg["payload"].get("entities", [])
+            if e.get("type") == "projectile" and e.get("kind") == "fireball"
+        ]
         if not projs:
             if hit_x is None and max_x > 200.0:
                 expired_before_hit = True
@@ -219,6 +319,80 @@ def live_checks(bus) -> None:
         "fireball speed=%.1f  reached x=%.1f (gate %.0f) ttl_left=%.2f  max_x=%.1f"
         % (last_speed, hit_x, FIREBALL_HIT_X, hit_ttl or 0.0, max_x)
     )
+
+    drain_states(bus, 3.0)
+    act(bus, seq, "stop", 6, {"actor": "c1"})
+    act(bus, seq, "move", 6, {"actor": "e1", "x": 980.0, "y": 360.0})
+    back = None
+    deadline = time.time() + 6.0
+    while time.time() < deadline:
+        st = wait_state(bus, 1.0)
+        pos = creature(st, "e1")["pos"]
+        if abs(float(pos[0]) - 980.0) <= 14.0 and abs(float(pos[1]) - 360.0) <= 14.0:
+            back = st
+            break
+    if back is None:
+        fail("e1 did not return to (980,360)")
+    act(bus, seq, "stop", 6, {"actor": "e1"})
+    charge_until(bus, seq, 0.85, actor="c1", epoch=7)
+    charge_until(bus, seq, 0.85, actor="e1", epoch=7)
+    hp_before = {
+        "c1": float(creature(wait_state(bus), "c1")["hp"]),
+        "e1": float(creature(wait_state(bus), "e1")["hp"]),
+    }
+    act(
+        bus,
+        seq,
+        "cast",
+        8,
+        {
+            "actor": "c1",
+            "skill": "fireball",
+            "origin": [520.0, 360.0],
+            "aim": {"dx": 1.0, "dy": 0.0},
+        },
+    )
+    act(
+        bus,
+        seq,
+        "cast",
+        8,
+        {
+            "actor": "e1",
+            "skill": "fireball",
+            "origin": [760.0, 360.0],
+            "aim": {"dx": -1.0, "dy": 0.0},
+        },
+    )
+    saw_two = False
+    both_gone = False
+    t_end = time.time() + 3.5
+    last_n = 0
+    while time.time() < t_end:
+        msg = bus.recv(0.2)
+        if msg is None or msg.get("type") != "state":
+            continue
+        balls = [
+            e
+            for e in msg["payload"].get("entities", [])
+            if e.get("type") == "projectile" and e.get("kind") == "fireball" and e.get("state") != "dead"
+        ]
+        last_n = len(balls)
+        if len(balls) >= 2:
+            saw_two = True
+        if saw_two and len(balls) == 0:
+            both_gone = True
+            break
+    if not saw_two:
+        fail("clash test never saw two live fireballs")
+    if not both_gone:
+        fail("similar-power fireballs did not both despawn (last_n=%s)" % last_n)
+    st_after = wait_state(bus)
+    hp_c = float(creature(st_after, "c1")["hp"])
+    hp_e = float(creature(st_after, "e1")["hp"])
+    if hp_c < hp_before["c1"] - 1.0 or hp_e < hp_before["e1"] - 1.0:
+        fail("clash leaked damage onto bodies c1 %s->%s e1 %s->%s" % (hp_before["c1"], hp_c, hp_before["e1"], hp_e))
+    ok("similar-power fireballs both fizzled on overlap")
 
 
 def ensure_imported() -> None:

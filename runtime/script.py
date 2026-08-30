@@ -8,9 +8,12 @@ from pathlib import Path
 
 CONTRACTS = Path(__file__).resolve().parents[1] / "contracts"
 DEFAULT_PERSONA = "fox"
-_FIREBALL_HINT = (
-    "火球无形容词时用目录默认；玩家说「全力」「大的」「全力一击」时提高 speed、damage、radius，"
-    "并提高 windup（出手更慢）。"
+_CAST_HINT = (
+    "无形容词时用目录默认；玩家说「全力」「大的」「全力一击」时提高 speed、damage、radius，"
+    "并提高 windup（出手更慢）。怎么用技能由玩家说，不要自己编连招。"
+)
+_CHARGE_HINT = (
+    "重技能必须先蓄力，charge 低于技能 min_charge 时 cast 会被拒；蓄满才加成伤害。"
 )
 
 _BATTLEFIELD = """战场：
@@ -60,6 +63,13 @@ def get_persona(persona_id: str) -> dict:
     return row
 
 
+def _kit_hint(ids: list[str], catalog: dict) -> str:
+    parts = [_CAST_HINT]
+    if any(float((catalog.get(s) or {}).get("min_charge") or 0) > 0 for s in ids):
+        parts.insert(0, _CHARGE_HINT)
+    return "".join(parts)
+
+
 def skill_label(skill_id: str, catalog: dict | None = None) -> str:
     catalog = catalog if catalog is not None else load_skills()
     row = catalog.get(skill_id) or {}
@@ -71,7 +81,7 @@ def compose_system(row: dict, catalog: dict | None = None) -> str:
     catalog = catalog if catalog is not None else load_skills()
     ids = [str(s) for s in (row.get("skills") or [])]
     labels = "、".join(skill_label(s, catalog) for s in ids) or "(无)"
-    hint = _FIREBALL_HINT if "fireball" in ids else ""
+    hint = _kit_hint(ids, catalog)
     hint_block = f"- {hint}\n" if hint else ""
     persona = str(row.get("persona") or "").strip()
     return f"{persona}\n\n{_BATTLEFIELD.format(skills=labels, hint=hint_block).rstrip()}\n"
@@ -84,7 +94,7 @@ def tools_for_persona(persona_id: str) -> list:
     ids = [str(s) for s in (row.get("skills") or [])]
     labels = "、".join(skill_label(s, catalog) for s in ids) or persona_id
     tools = copy.deepcopy(load_tools())
-    hint = _FIREBALL_HINT if "fireball" in ids else ""
+    hint = _kit_hint(ids, catalog)
     desc = (
         f"释放技能。你只会：{labels}。skill 必须是这些 id 之一。"
         "用 dx,dy 瞄准方向，或用 tx,ty 瞄准点。没给瞄准则朝当前 facing。"

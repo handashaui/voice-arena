@@ -62,7 +62,17 @@ def test_tools_json():
     for key in ("skill", "dx", "dy", "tx", "ty", "speed", "damage", "lifetime", "radius", "windup"):
         check(key in props, f"cast params missing {key}")
     desc = cast["description"]
-    for skill in ("fireball", "iron_claw", "eagle_strike", "tornado", "flurry", "dash_cut"):
+    for skill in (
+        "fireball",
+        "spark",
+        "iron_claw",
+        "eagle_strike",
+        "tornado",
+        "gust",
+        "flurry",
+        "dash_cut",
+        "dart",
+    ):
         check(skill in desc, f"cast desc missing {skill}")
     print("ok tools.json")
 
@@ -74,21 +84,21 @@ def test_persona_library():
     expected = {
         "fox": {
             "name": "火狐",
-            "stats": {"hp_max": 100, "mp_max": 50, "move_speed": 320},
+            "stats": {"hp_max": 100, "mp_max": 50, "move_speed": 200},
             "loc": (False, True),
-            "skills": ["fireball", "iron_claw"],
+            "skills": ["fireball", "iron_claw", "spark"],
         },
         "owl": {
             "name": "猫头鹰",
-            "stats": {"hp_max": 70, "mp_max": 60, "move_speed": 240},
+            "stats": {"hp_max": 70, "mp_max": 60, "move_speed": 150},
             "loc": (True, False),
-            "skills": ["eagle_strike", "tornado"],
+            "skills": ["eagle_strike", "tornado", "gust"],
         },
         "weasel": {
             "name": "迅貂",
-            "stats": {"hp_max": 120, "mp_max": 40, "move_speed": 290},
+            "stats": {"hp_max": 120, "mp_max": 40, "move_speed": 180},
             "loc": (False, True),
-            "skills": ["flurry", "dash_cut"],
+            "skills": ["flurry", "dash_cut", "dart"],
         },
     }
     for pid, spec in expected.items():
@@ -121,21 +131,30 @@ def test_persona_library():
             check(sid not in desc, f"{pid} tools leaked {sid}")
             check(sid not in enum, f"{pid} enum leaked {sid}")
     fox = personas["fox"]["stats"]["move_speed"]
-    check(fox == 320, fox)
+    check(fox == 200, fox)
     check(skills["fireball"]["speed"] == 2 * fox, skills["fireball"]["speed"])
-    check(skills["fireball"]["speed"] == 640, skills["fireball"]["speed"])
-    check(skills["fireball"]["knockback"] == 160, skills["fireball"])
+    check(skills["fireball"]["speed"] == 400, skills["fireball"]["speed"])
+    check(float(skills["fireball"]["min_charge"]) == 0.5, skills["fireball"])
+    check(skills["fireball"]["knockback"] == 120, skills["fireball"])
     check(skills["fireball"]["kind"] == "projectile", skills["fireball"])
+    check(skills["spark"]["kind"] == "projectile", skills["spark"])
+    check(float(skills["spark"]["min_charge"]) == 0.0, skills["spark"])
+    check("spark" in personas["fox"]["skills"], personas["fox"]["skills"])
+    check("gust" in personas["owl"]["skills"], personas["owl"]["skills"])
+    check("dart" in personas["weasel"]["skills"], personas["weasel"]["skills"])
     check(skills["iron_claw"]["kind"] == "melee", skills["iron_claw"])
     check(skills["eagle_strike"]["kind"] == "dash", skills["eagle_strike"])
     check(skills["eagle_strike"]["duration"] == 3.0, skills["eagle_strike"])
-    check(skills["eagle_strike"]["speed"] == 320, skills["eagle_strike"])
+    check(skills["eagle_strike"]["speed"] == 200, skills["eagle_strike"])
     check(skills["eagle_strike"]["up_speed"] == 480, skills["eagle_strike"])
     check(skills["tornado"]["kind"] == "projectile", skills["tornado"])
-    check(skills["tornado"]["speed"] == 220, skills["tornado"])
+    check(skills["tornado"]["speed"] == 140, skills["tornado"])
+    check(float(skills["tornado"]["min_charge"]) == 0.5, skills["tornado"])
+    check(skills["gust"]["kind"] == "projectile", skills["gust"])
     check(skills["flurry"]["kind"] == "melee" and skills["flurry"]["hits"] == 3, skills["flurry"])
     check(skills["dash_cut"]["kind"] == "dash", skills["dash_cut"])
-    check(skills["dash_cut"]["speed"] == 640, skills["dash_cut"])
+    check(skills["dash_cut"]["speed"] == 400, skills["dash_cut"])
+    check(skills["dart"]["kind"] == "projectile", skills["dart"])
     args = parse_args(["--persona", "owl", "--stub", "--text", "x", "--no-tts", "--fake-llm"])
     check(args.persona == "owl", args.persona)
     for pid in ("fox", "owl", "weasel"):
@@ -182,7 +201,7 @@ def test_bind():
         1,
         "c1",
         facing,
-        allowed_skills=["fireball", "iron_claw"],
+        allowed_skills=["fireball", "iron_claw", "spark"],
     )
     check(dropped is None, "unlearned skill should drop")
     kept = bind_tool_call(
@@ -191,7 +210,7 @@ def test_bind():
         1,
         "c1",
         facing,
-        allowed_skills=["fireball", "iron_claw"],
+        allowed_skills=["fireball", "iron_claw", "spark"],
         default_skill="fireball",
     )
     check(kept and kept["skill"] == "iron_claw", kept)
@@ -486,7 +505,7 @@ async def test_trainer_e1_tick_jsonl():
                 model="fake",
                 prompt=load_trainer_prompt("e1", "fox"),
                 default_skill="fireball",
-                allowed_skills=["fireball", "iron_claw"],
+                allowed_skills=["fireball", "iron_claw", "spark"],
             )
             verbs = [p.get("verb") for p in sent]
             check("move" in verbs or "cast" in verbs, f"verbs {verbs}")

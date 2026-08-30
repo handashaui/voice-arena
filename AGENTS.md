@@ -62,6 +62,11 @@ Human-readable numbers: `docs/params.md`.
 Apply in `contracts/skills.json`, `contracts/personas.json`, plus constants in `game/creature.gd` and `game/world.gd`.
 Headless check: `python3 tools/tune_check.py`.
 Do not retune by editing protocol examples first.
+Voice latency is ~1 s, so default fox stage-cross is 6.4 s (200 px/s), not the old 4.0 s / 320 px/s.
+Heavy skills (`min_charge`, fireball/tornado) refuse `cast` until charge is high enough; light skills do not.
+Similar-power traveling shots cancel (`power = damage * radius`, ratio `<= 1.5` in `game/world.gd` `CLASH_RATIO`).
+`_merge_proj` must copy catalog `kind` and `windup` or melee/dash/windup silently become instant traveling shots.
+Do not script combos in persona prompts; only list the kit.
 
 ## Maintaining this file
 

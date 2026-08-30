@@ -288,6 +288,14 @@ def run_script(bus) -> None:
     assert busy["payload"]["ok"] is False and busy["payload"].get("code") == "busy"
     a = act("rest", 4, {"on": False})
     assert a["payload"]["ok"] is True
+    denied_fb = act("cast", 5, {"skill": "fireball", "aim": {"dx": 1.0, "dy": 0.0}})
+    assert denied_fb["payload"]["ok"] is False
+    assert denied_fb["payload"].get("code") == "insufficient_charge", denied_fb
+    spark = act("cast", 5, {"skill": "spark", "aim": {"dx": 1.0, "dy": 0.0}})
+    assert spark["payload"]["ok"] is True
+    a = act("charge", 5, {"on": True})
+    assert a["payload"]["ok"] is True
+    time.sleep(0.85)
     a = act("cast", 5, {"skill": "fireball", "aim": {"dx": 1.0, "dy": 0.0}})
     assert a["payload"]["ok"] is True
 
@@ -295,12 +303,12 @@ def run_script(bus) -> None:
         bus,
         lambda m: m.get("type") == "state"
         and any(e.get("kind") == "fireball" for e in m.get("payload", {}).get("entities", [])),
-        2.5,
+        3.0,
     )
     pents = [e for e in proj["payload"]["entities"] if e.get("kind") == "fireball"]
     vel = pents[0].get("vel") or [0, 0]
     speed = (float(vel[0]) ** 2 + float(vel[1]) ** 2) ** 0.5
-    assert abs(speed - 640.0) < 1.0, "fireball speed %s want 640" % speed
+    assert abs(speed - 400.0) < 1.0, "fireball speed %s want 400" % speed
     print("projectile %s pos=%s ttl=%s speed=%s" % (pents[0]["id"], pents[0]["pos"], pents[0].get("ttl"), speed))
 
     a = act("cast", 6, {"skill": "iron_claw", "aim": {"dx": 1.0, "dy": 0.0}})
@@ -326,6 +334,9 @@ def run_script(bus) -> None:
     assert owl.get("hp_max") == 70, owl
     print("rebind owl hp_max=%s fly=%s" % (owl.get("hp_max"), owl.get("fly")))
 
+    a = act("charge", 7, {"on": True})
+    assert a["payload"]["ok"] is True
+    time.sleep(0.85)
     a = act("cast", 7, {"skill": "tornado", "aim": {"dx": 1.0, "dy": 0.0}})
     assert a["payload"]["ok"] is True
     torn = drain_until(
