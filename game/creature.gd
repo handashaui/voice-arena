@@ -21,6 +21,7 @@ const MOVE_SPEED_MAX := 300.0
 const JUMP_HEIGHT_MAX := 120.0
 const HOP_GRAVITY := 1600.0
 const JUMP_SPEED := 620.0
+const MOVE_BURST_PX := 140.0
 const FLY_SPEED := SPEED_SLOW
 const KNOCKBACK_DECAY := 800.0
 const SPEECH_SECS := 2.5
@@ -95,9 +96,9 @@ func _ready() -> void:
 	_loco = LocomotionScript.new()
 	if _loco.has_method("configure"):
 		_loco.configure(_chroma, native_faces_right, BODY_PX)
+	add_child(_loco)
 	if _loco.has_method("set_clips"):
 		_loco.set_clips(_textures)
-	add_child(_loco)
 
 	var cs := CollisionShape2D.new()
 	var circle := CircleShape2D.new()
@@ -356,9 +357,19 @@ func _stop_now() -> void:
 
 func apply_move_point(pt: Vector2, speed: float) -> void:
 	move_speed = speed
-	_target = _clamp_point(pt)
+	var raw := pt
+	var dest := _clamp_point(pt)
+	# Point moves go to the point. Hop is dx,dy mostly -y, not "y is smaller".
+	# Voice "go left" often arrives as x=0 (the wall). Cap that to a short burst.
+	if _is_edge_target(raw) and position.distance_to(dest) > MOVE_BURST_PX * 1.1:
+		var dir := dest - position
+		if dir.length() > 0.0001:
+			dest = _clamp_point(position + dir.normalized() * MOVE_BURST_PX)
+	_target = dest
 	_move_point = true
 	_move_dir = false
+	_hopping = false
+	_impulse = Vector2.ZERO
 	if cstate != "casting" and cstate != "stunned" and cstate != "dead":
 		cstate = "moving"
 	_refresh_visuals()
@@ -366,13 +377,49 @@ func apply_move_point(pt: Vector2, speed: float) -> void:
 
 func apply_move_dir(d: Vector2, speed: float) -> void:
 	move_speed = speed
-	_dir = d.normalized()
-	facing = _dir
-	_move_dir = true
-	_move_point = false
+	if d.length() <= 0.0001:
+		return
+	var n := d.normalized()
+	if can_jump and _looks_like_hop(n):
+		apply_hop(n.x)
+		return
+	# dx,dy is a short burst, not a run until the clamp.
+	apply_move_point(position + n * MOVE_BURST_PX, speed)
+
+
+func apply_hop(along_x: float = 0.0) -> void:
+	if not can_jump:
+		var dir := Vector2(along_x, -1.0)
+		if dir.length() <= 0.0001:
+			dir = Vector2(0, -1)
+		apply_move_point(position + dir.normalized() * MOVE_BURST_PX, move_speed)
+		return
+	_clear_move()
+	if abs(along_x) > 0.15:
+		facing = Vector2(signf(along_x), 0.0)
+		_target = _clamp_point(position + Vector2(signf(along_x) * 48.0, 0.0))
+		_move_point = true
+	_impulse = Vector2(0.0, -JUMP_SPEED)
+	_hopping = true
+	_hop_origin_y = position.y
 	if cstate != "casting" and cstate != "stunned" and cstate != "dead":
 		cstate = "moving"
 	_refresh_visuals()
+
+
+func is_hopping() -> bool:
+	return _hopping
+
+
+func _looks_like_hop(delta: Vector2) -> bool:
+	if delta.y >= -0.35:
+		return false
+	return abs(delta.y) >= abs(delta.x) * 0.65
+
+
+func _is_edge_target(pt: Vector2) -> bool:
+	var m := _radius + 16.0
+	return pt.x <= m + 1.0 or pt.x >= _arena.x - m - 1.0 or pt.y <= m + 1.0 or pt.y >= _arena.y - m - 1.0
 
 
 func apply_stop() -> void:
@@ -552,12 +599,18 @@ func locomotion_frame() -> int:
 
 func tick_locomotion(delta: float, vel: Vector2, state: String, face: Vector2) -> void:
 	if is_instance_valid(_loco) and _loco.has_method("tick"):
-		_loco.tick(delta, vel, state, face)
+		_loco.tick(delta, vel, state, face, _hopping)
 
 
 func _refresh_visuals() -> void:
 	if is_instance_valid(_loco) and _loco.has_method("tick"):
-		_loco.tick(get_physics_process_delta_time(), velocity, cstate, facing)
+		_loco.tick(get_physics_process_delta_time(), velocity, cstate, facing, _hopping)
+	if is_instance_valid(_loco):
+		# 3/4: south (higher y) is nearer; fly/hop sits off the floor.
+		var depth := clampf(position.y / maxf(_arena.y, 1.0), 0.0, 1.0)
+		var ds := lerpf(0.90, 1.12, depth)
+		_loco.scale = Vector2(ds, ds)
+		_loco.position.y = -12.0 if can_fly else 0.0
 	var hp_ratio := 0.0 if hp_max <= 0.0 else clampf(hp / hp_max, 0.0, 1.0)
 	var mp_ratio := 0.0 if mp_max <= 0.0 else clampf(mp / mp_max, 0.0, 1.0)
 	if _hp_fill:

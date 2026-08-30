@@ -3,14 +3,14 @@
     "type": "function",
     "function": {
       "name": "move",
-      "description": "让精灵移动。给 x,y 是走到那个点；给 dx,dy 是沿方向持续走。两种不要混用。新的 move 会覆盖上一次。",
+      "description": "让精灵移动。口头「左/右/上/跳/往那边一步」用 dx,dy：那是短步（约 140px）然后停，不是跑到墙。跳跃用 dy 负值（会 hop，最高 120px，不会顶到北墙）。给 x,y 是走到那个点，只用于「冲向敌人/去那个位置」；不要把 x 设成 0 或 1280、把 y 设成 0 或 720 来表示方向。两种不要混用。新的 move 会覆盖上一次。",
       "parameters": {
         "type": "object",
         "properties": {
-          "x": {"type": "number", "description": "目标点 x，像素，原点左上"},
-          "y": {"type": "number", "description": "目标点 y，像素，原点左上"},
-          "dx": {"type": "number", "description": "方向 x，与 x/y 互斥"},
-          "dy": {"type": "number", "description": "方向 y，与 x/y 互斥"}
+          "x": {"type": "number", "description": "目标点 x，像素，原点左上。不要用 0/场地边缘表示「往左」"},
+          "y": {"type": "number", "description": "目标点 y，像素，原点左上。不要用 0 表示「往上跳」"},
+          "dx": {"type": "number", "description": "短步方向 x，走约 140px 就停，与 x/y 互斥"},
+          "dy": {"type": "number", "description": "短步方向 y；明显向上且该精灵会跳时是 hop 不是飞向北墙"}
         },
         "additionalProperties": false
       }

@@ -53,18 +53,20 @@ A 1280 px dash in that window is a teleport, so the default run is a **6.4 s** s
 Fox / owl / weasel stay in the same order as the persona design (fox fastest, owl slowest, weasel in between).
 Fireball stays **2×** fox (400 px/s) so a charged ball can still catch a runner after ~1 s of voice delay.
 
-### Jump / hop (not a verb yet)
+### Jump / hop and short burst
 
-`locomotion.jump` is coming with personas.
-There is no `jump` verb on this base.
-If a hop is added, it must use these caps so it cannot reach the north wall.
+There is no `jump` verb. Voice "跳 / 往上" is `move` with mostly `-y`.
+`dx,dy` is a **short burst**, not a run to the clamp.
+A point on the wall (`x=0` / `y=0` / far edge) is also a burst, not a teleport to that edge.
 
 | Field | Value | Why |
 | --- | --- | --- |
+| `MOVE_BURST_PX` | 140 px | One spoken "left/right/up". 0.70 s at fox 200. Does not hit x=0 from spawn x=200. |
 | `JUMP_HEIGHT_MAX` | 120 px | 17% of 720. From spawn y=360 the peak is y=240, still 200 px above the north walkable edge (~40 px). |
 | `HOP_GRAVITY` | 1600 px/s² | Gives an ~0.77 s hop when paired with `JUMP_SPEED`. Not applied to ordinary walking (`MOTION_MODE_FLOATING`). |
 | `JUMP_SPEED` | 620 px/s | `sqrt(2 * gravity * height)` ≈ 619.7. Peak 120 px, then fall back. |
 | rule | hop is a timed -y impulse that returns | Persistent -y velocity with no gravity slams the ceiling. Do not do that. |
+| who hops | persona `jump: true` (fox, weasel) | Owl `fly: true` gets the 140 px burst, including vertical, still not a wall run. |
 
 ## Creature body
 
@@ -155,19 +157,22 @@ Do not script combos in the persona prompt.
 These are the numbers `tools/tune_check.py` proves against a real headless Godot:
 
 1. Default `move` (no `speed` override) reports ~200 px/s, not 320/400/800/1280.
-   One second of run covers ~200 px, so 1280 px is about **6.4 s**, slower than the old 4.0 s fox.
+   A point-move at that speed crosses 1280 px in about **6.4 s**, slower than the old 4.0 s fox.
 2. A `fireball` `cast` with `charge=0` is rejected (`ok: false`, `insufficient_charge`).
 3. After charge >= 0.5, a `fireball` spawned at x=200, aimed +x, reaches x≈900 with ttl left.
    700 px / 400 px/s = 1.75 s < 2.8 s lifetime.
 4. Two opposite-team fireballs that overlap both despawn (similar-power clash).
 5. `spark` is in `skills.json` and fox can `cast` it with charge=0.
-6. Hop is not on the wire.
+6. Hop is `move` with mostly `-y` (no `jump` verb).
    Kinematic cap: 120 px peak, spawn y=360 → 240, far below 720 and below the north wall.
+7. A single directional `move` (`dx=-1`) from spawn x=200 does not clamp to x=0.
 
 Measured (headless, this PR):
 
-- default move `vel=200.0` px/s, ~217 px in 1.05 s, stage-cross **6.4 s** (was 4.0 s)
-- fireball `speed=400.0`, `min_charge=0.5`, reached x=909 with `ttl_left=1.13` s
+- default move `vel=200.0` px/s, stage-cross **6.4 s** (was 4.0 s)
+- left burst from x=200 ends at x=77 (not clamped to 0)
+- hop peak y-delta=120.0 from spawn y=360 (min_y=240)
+- fireball `speed=400.0`, `min_charge=0.5`, reached x=909 with `ttl_left=1.08` s
 - similar-power clash: both fireballs fizzled on overlap
 
 ## Code map
@@ -175,8 +180,8 @@ Measured (headless, this PR):
 | Number family | Where it is applied |
 | --- | --- |
 | Arena w/h/origin | `game/world.gd` `ARENA_*`, `game/project.godot` viewport |
-| Move bands, jump cap, body, charge/rest, stun | `game/creature.gd` constants |
-| Move clamp | `game/world.gd` `_verb_move` using `Creature.MOVE_SPEED_*` |
+| Move bands, jump cap, burst, body, charge/rest, stun | `game/creature.gd` constants |
+| Move clamp / short burst / hop | `game/creature.gd` `apply_move_dir` / `apply_hop`; `game/world.gd` `_verb_move` |
 | Fireball and persona skill rows | `contracts/skills.json` |
 | Persona stats / kit | `contracts/personas.json` |
 | Projectile omitted defaults / origin offset | `game/world.gd` `PROJ_DEFAULTS`, `ORIGIN_OFFSET` |

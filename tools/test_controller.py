@@ -7,6 +7,7 @@ import asyncio
 import json
 import os
 import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -31,11 +32,15 @@ from stack import apply_cli_overrides, load_stack, resolve_voice, set_stack
 from trainer import (
     LOG_FIELDS,
     BattleLog,
+    instinct_tool_calls,
     load_trainer_prompt,
     one_tick,
     parse_args as parse_trainer_args,
     run as run_trainer,
 )
+from loop import pid_is_alive, watch_pid_until_dead
+from mic import capture_for_vad
+from vad import WINDOW as VAD_WINDOW, Vad
 from tts import TtsSession, MODEL as TTS_MODEL, URL as TTS_URL
 import test_voices
 
@@ -631,6 +636,208 @@ def test_stacks():
     print("ok stacks")
 
 
+class _Prob:
+    def __init__(self, v):
+        self._v = v
+
+    def item(self):
+        return self._v
+
+
+class _StubVad:
+    def __init__(self, seq):
+        self.seq = list(seq)
+
+    def __call__(self, tensor, rate):
+        return _Prob(self.seq.pop(0) if self.seq else 0.0)
+
+
+def test_mic_mute_during_tts():
+    import numpy as np
+
+    loud = (np.ones(512) * 12000).astype(np.int16)
+    z = capture_for_vad(loud, True)
+    check(int(z.sum()) == 0, "TTS playback must zero the capture path")
+    raw = capture_for_vad(loud, False)
+    check(int(raw[0]) == 12000, raw[0])
+    print("ok mic mute during TTS")
+
+
+def test_vad_pause_and_tts_echo():
+    import numpy as np
+
+    # 512 samples @ 16k = 32 ms per window. Old silence_ms=300 ended in ~10 windows.
+    start = [0.9] * 6
+    pause = [0.1] * 12  # ~384 ms, a comma in a sentence
+    v = Vad(model=_StubVad(start + pause), silence_ms=900)
+    pcm = np.zeros(VAD_WINDOW, dtype=np.int16)
+    events = []
+    for _ in range(len(start) + len(pause)):
+        events.extend(v.feed(pcm))
+    check("speech_start" in events, events)
+    check("speech_end" not in events, f"pause ended the turn too early: {events}")
+
+    # Live player turn: loud TTS into capture is muted to zeros; do not feed VAD while playing.
+    v2 = Vad(model=_StubVad([0.9] * 8 + [0.05] * 40), silence_ms=900)
+    events2 = []
+    for _ in range(8):
+        events2.extend(v2.feed((np.ones(VAD_WINDOW) * 20000).astype(np.int16)))
+    check("speech_start" in events2, events2)
+    for _ in range(20):
+        gated = capture_for_vad((np.ones(VAD_WINDOW) * 20000).astype(np.int16), True)
+        check(int(gated.sum()) == 0, "echo not muted")
+        # loop.py skips vad.feed while playing, so the live turn is not aborted
+    check("speech_end" not in events2, events2)
+    check(v2._speaking is True, "player turn should still be live")
+    print("ok VAD pause + TTS echo gate")
+
+
+def test_trainer_instinct_incoming_fireball():
+    state = {
+        "arena": {"w": 1280, "h": 720},
+        "entities": [
+            {
+                "id": "c1",
+                "type": "creature",
+                "pos": [200.0, 360.0],
+                "hp": 100,
+                "hp_max": 100,
+                "mp": 40,
+                "mp_max": 50,
+                "state": "idle",
+                "cd": {},
+            },
+            {
+                "id": "e1",
+                "type": "creature",
+                "pos": [980.0, 360.0],
+                "hp": 100,
+                "hp_max": 100,
+                "mp": 50,
+                "mp_max": 50,
+                "state": "idle",
+                "cd": {},
+            },
+            {
+                "id": "p-1",
+                "type": "projectile",
+                "kind": "fireball",
+                "owner": "c1",
+                "pos": [500.0, 360.0],
+                "vel": [400.0, 0.0],
+                "radius": 12.0,
+                "ttl": 1.2,
+            },
+        ],
+    }
+    calls = instinct_tool_calls(state, "e1", ["fireball", "iron_claw"], "fireball")
+    check(calls, "instinct produced nothing")
+    names = [c.get("name") for c in calls]
+    check("move" in names or "cast" in names, names)
+    move = next((c for c in calls if c.get("name") == "move"), None)
+    if move:
+        args = move.get("arguments") or {}
+        dx = float(args.get("dx") or 0)
+        check(dx <= 0.2, f"dodge walked into the fireball {args}")
+        check("x" not in args or float(args.get("x")) > 40, args)
+    print("ok trainer instinct incoming fireball")
+
+
+def test_trainer_instinct_respects_charge_gate():
+    state = {
+        "arena": {"w": 1280, "h": 720},
+        "entities": [
+            {
+                "id": "c1",
+                "type": "creature",
+                "pos": [200.0, 360.0],
+                "hp": 100,
+                "hp_max": 100,
+                "mp": 50,
+                "mp_max": 50,
+                "state": "idle",
+                "charge": 0,
+                "cd": {},
+            },
+            {
+                "id": "e1",
+                "type": "creature",
+                "pos": [980.0, 360.0],
+                "hp": 100,
+                "hp_max": 100,
+                "mp": 50,
+                "mp_max": 50,
+                "state": "idle",
+                "charge": 0,
+                "cd": {},
+            },
+        ],
+    }
+    calls = instinct_tool_calls(
+        state, "e1", ["fireball", "iron_claw", "spark"], "fireball"
+    )
+    check(calls, "instinct produced nothing at charge=0")
+    casts = [c for c in calls if c.get("name") == "cast"]
+    for c in casts:
+        sk = (c.get("arguments") or {}).get("skill")
+        check(sk != "fireball", f"fireball at charge=0 would be insufficient_charge: {c}")
+    names = [c.get("name") for c in calls]
+    check(
+        "charge" in names or any((c.get("arguments") or {}).get("skill") in ("spark", "iron_claw") for c in casts),
+        names,
+    )
+    print("ok trainer instinct charge gate")
+
+
+def test_watch_pid_exits_and_closes_mic():
+    marker = None
+    game = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            marker = Path(td) / "mic_closed"
+            src = (
+                "import asyncio, sys\n"
+                f"sys.path.insert(0, {str(ROOT / 'runtime')!r})\n"
+                "from loop import watch_pid_until_dead\n"
+                f"marker = {str(marker)!r}\n"
+                f"pid = {int(game.pid)}\n"
+                "class Mic:\n"
+                "    def close(self):\n"
+                "        open(marker, 'w', encoding='utf-8').write('closed')\n"
+                "async def main():\n"
+                "    mic = Mic()\n"
+                "    try:\n"
+                "        await watch_pid_until_dead(pid, 0.05)\n"
+                "    finally:\n"
+                "        mic.close()\n"
+                "asyncio.run(main())\n"
+            )
+            ctrl = subprocess.Popen([sys.executable, "-c", src])
+            t0 = time.monotonic()
+            while time.monotonic() - t0 < 2 and ctrl.poll() is None:
+                time.sleep(0.05)
+            check(ctrl.poll() is None, "controller exited before game pid died")
+            game.terminate()
+            try:
+                game.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                game.kill()
+                game.wait(timeout=2)
+            try:
+                rc = ctrl.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                ctrl.kill()
+                raise AssertionError("controller did not exit after game pid died")
+            check(rc == 0, f"controller rc={rc}")
+            check(not pid_is_alive(game.pid), "game pid still alive")
+            check(marker.is_file() and marker.read_text() == "closed", "mic not closed")
+        print("ok watch-pid exits controller and closes mic")
+    finally:
+        if game.poll() is None:
+            game.kill()
+            game.wait(timeout=2)
+
+
 def test_persona_flag():
     args = parse_args(["--persona", "owl"])
     check(args.persona == "owl", args)
@@ -647,6 +854,11 @@ async def main():
     test_compact_world()
     test_persona_flag()
     test_trainer_args()
+    test_mic_mute_during_tts()
+    test_vad_pause_and_tts_echo()
+    test_trainer_instinct_incoming_fireball()
+    test_trainer_instinct_respects_charge_gate()
+    test_watch_pid_exits_and_closes_mic()
     await test_voices.run_tests()
     await test_ws_handshake_and_turn()
     await test_stdio_handshake()

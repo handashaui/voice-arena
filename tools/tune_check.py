@@ -106,10 +106,13 @@ def static_checks() -> None:
     cap = read_const(creature, "MOVE_SPEED_MAX")
     if cap > 400.0:
         fail("MOVE_SPEED_MAX=%s still allows a blink" % cap)
+    burst = read_const(creature, "MOVE_BURST_PX")
+    if burst > 200.0 or burst < 80.0:
+        fail("MOVE_BURST_PX=%s should be a short step (~140)" % burst)
     world = (ROOT / "game" / "world.gd").read_text(encoding="utf-8")
     if "CLASH_RATIO" not in world:
         fail("world.gd missing CLASH_RATIO")
-    ok("creature.gd move=%s jump_cap=%s move_max=%s" % (speed, jump, cap))
+    ok("creature.gd move=%s jump_cap=%s move_max=%s burst=%s" % (speed, jump, cap, burst))
 
     peak_y = SPAWN_Y - jump
     if jump >= ARENA_H * 0.35:
@@ -196,27 +199,21 @@ def live_checks(bus) -> None:
         fail("fireball at charge=0 code=%s want insufficient_charge" % denied["payload"].get("code"))
     ok("fireball cast at charge=0 rejected insufficient_charge")
 
-    act(bus, seq, "move", 2, {"dx": 1.0, "dy": 0.0})
-    samples = drain_states(bus, 1.05)
-    if len(samples) < 8:
+    # dx,dy is a short burst; measure default speed on a point-move.
+    act(bus, seq, "move", 2, {"x": 900.0, "y": 360.0})
+    samples = drain_states(bus, 0.45)
+    if len(samples) < 4:
         fail("too few state samples: %s" % len(samples))
-    c1 = creature(samples[-1])
-    x1 = float(c1["pos"][0])
-    vx = float(c1["vel"][0])
-    dt = 1.05
-    dx = x1 - x0
+    mid = creature(samples[min(4, len(samples) - 1)])
+    vx = float(mid["vel"][0])
     if not (MOVE_EXPECT - MOVE_TOL <= vx <= MOVE_EXPECT + MOVE_TOL):
         fail("default move vel.x=%s want ~%s" % (vx, MOVE_EXPECT))
-    if dx > 400.0:
-        fail("1s default move covered %.1f px (blink)" % dx)
-    if dx < 120.0:
-        fail("1s default move covered only %.1f px (stuck?)" % dx)
     cross_s = 1280.0 / max(vx, 1.0)
     if cross_s <= OLD_CROSS_S:
         fail("stage cross in %.2fs is not slower than old %.1fs" % (cross_s, OLD_CROSS_S))
     if cross_s < 2.5:
         fail("stage cross in %.2fs is a blink" % cross_s)
-    ok("default move vel=%.1f px/s  dx=%.1f in %.2fs  stage-cross=%.1fs" % (vx, dx, dt, cross_s))
+    ok("default move vel=%.1f px/s  stage-cross=%.1fs" % (vx, cross_s))
 
     act(bus, seq, "stop", 2, {})
     act(bus, seq, "move", 3, {"x": 200.0, "y": 360.0})
@@ -244,11 +241,71 @@ def live_checks(bus) -> None:
         fail("e1 did not park off the fireball lane")
     act(bus, seq, "stop", 3, {"actor": "e1"})
 
+    act(bus, seq, "move", 4, {"dx": -1.0, "dy": 0.0})
+    left_samples = drain_states(bus, 1.2)
+    if not left_samples:
+        fail("no samples after left burst")
+    left = creature(left_samples[-1])
+    lx = float(left["pos"][0])
+    if lx <= 1.0:
+        fail("single left clamped to x=0 (teleport)")
+    if lx > 200.0:
+        fail("left burst moved right x=%s" % lx)
+    if lx < 40.0:
+        fail("left burst hit the west wall x=%s" % lx)
+    if 200.0 - lx > 220.0:
+        fail("left burst covered %.1f px (should be ~140)" % (200.0 - lx))
+    ok("left burst x=%.1f (not clamped to 0)" % lx)
+
+    act(bus, seq, "stop", 4, {})
+    act(bus, seq, "move", 5, {"x": 200.0, "y": 360.0})
+    mid = None
+    deadline = time.time() + 4.0
+    while time.time() < deadline:
+        st = wait_state(bus, 1.0)
+        pos = creature(st)["pos"]
+        if abs(float(pos[0]) - 200.0) <= 12.0 and abs(float(pos[1]) - 360.0) <= 12.0:
+            mid = st
+            break
+    if mid is None:
+        fail("did not re-center before hop")
+    act(bus, seq, "stop", 5, {})
+    spawn_y = float(creature(mid)["pos"][1])
+    act(bus, seq, "move", 6, {"dx": 0.0, "dy": -1.0})
+    hop_samples = drain_states(bus, 1.0)
+    ys = [float(creature(s)["pos"][1]) for s in hop_samples]
+    if not ys:
+        fail("no hop samples")
+    min_y = min(ys)
+    peak = spawn_y - min_y
+    if peak > JUMP_HEIGHT_MAX + 8.0:
+        fail("hop peak y-delta=%.1f exceeds %s (min_y=%.1f)" % (peak, JUMP_HEIGHT_MAX, min_y))
+    if min_y <= 40.0:
+        fail("hop slammed the north wall min_y=%.1f" % min_y)
+    if peak < 40.0:
+        fail("hop too small peak=%.1f (did it run instead of hop?)" % peak)
+    ok("hop peak y-delta=%.1f (cap %s) min_y=%.1f" % (peak, JUMP_HEIGHT_MAX, min_y))
+    act(bus, seq, "stop", 6, {})
+    land_deadline = time.time() + 1.5
+    while time.time() < land_deadline:
+        st = wait_state(bus, 0.5)
+        pos = creature(st)["pos"]
+        if abs(float(pos[1]) - spawn_y) <= 16.0:
+            break
+    act(bus, seq, "move", 7, {"x": 200.0, "y": 360.0})
+    deadline = time.time() + 4.0
+    while time.time() < deadline:
+        st = wait_state(bus, 1.0)
+        pos = creature(st)["pos"]
+        if abs(float(pos[0]) - 200.0) <= 12.0 and abs(float(pos[1]) - 360.0) <= 12.0:
+            break
+    act(bus, seq, "stop", 7, {})
+
     spark_ack = act(
         bus,
         seq,
         "cast",
-        4,
+        8,
         {"skill": "spark", "origin": [200.0, 360.0], "aim": {"dx": 1.0, "dy": 0.0}},
     )
     if not spark_ack["payload"].get("ok"):
@@ -268,12 +325,12 @@ def live_checks(bus) -> None:
     ok("fox can cast spark without charge")
     drain_states(bus, 2.2)
 
-    charge_until(bus, seq, 0.85, actor="c1", epoch=5)
+    charge_until(bus, seq, 0.85, actor="c1", epoch=9)
     act(
         bus,
         seq,
         "cast",
-        5,
+        10,
         {"skill": "fireball", "origin": [200.0, 360.0], "aim": {"dx": 1.0, "dy": 0.0}},
     )
     hit_x: Optional[float] = None

@@ -291,7 +291,7 @@ Obstacle `state` is `idle`.
 | `cd` | object string→float | Remaining cooldown seconds keyed by skill id |
 | `persona` | string | Bound persona id. Empty if none. Unknown fields remain ignored. |
 | `fly` | bool | `locomotion.fly` from the persona row |
-| `jump` | bool | `locomotion.jump` from the persona row. Flag only; there is no `jump` verb. |
+| `jump` | bool | `locomotion.jump` from the persona row. No `jump` verb: `move` with mostly `-y` hops (cap 120 px). |
 
 **projectile**
 
@@ -351,22 +351,35 @@ A skill is selected by name + params, not a new verb.
 Move the actor toward a point **or** along a direction.
 Exactly one of (point, direction) must be present.
 
-Point (click-and-move):
+Point (go to a place: 冲向敌人, 去那个点):
 
 ```json
 {"verb": "move", "epoch": 3, "x": 640.0, "y": 200.0}
 ```
 
-Direction (8-way).
-Game normalizes `(dx,dy)` and keeps moving until `stop`, a new `move`, `rest`, `dead`, or arena edge.
+A point on the arena clamp (`x=0`, `y=0`, the far wall) is treated as a **short burst** toward that edge, not a run to the wall.
+Voice "go left / jump" must not be encoded as the opposite wall.
+
+Direction is a **short burst** (~140 px at persona `move_speed`), then stop.
+It is not "keep going until `stop` or the clamp".
 
 ```json
 {"verb": "move", "epoch": 3, "dx": 1.0, "dy": 0.0}
 ```
 
+If `dx,dy` is mostly **-y** (up) and the bound persona `jump` is true, the game hops:
+timed `-y` impulse, `JUMP_HEIGHT_MAX` 120 px, `HOP_GRAVITY` 1600, then back down.
+Persistent `-y` velocity with no gravity is forbidden (it slams the north wall).
+Owl (`fly`, no `jump`) still gets a short vertical burst, not a hop.
+
+```json
+{"verb": "move", "epoch": 3, "dx": 0.0, "dy": -1.0}
+```
+
 Optional `speed` (px/s) overrides the bound creature's persona `move_speed` (fox / v1 default `200`).
 Clamped to `[0, 300]`.
-Bands and why: `docs/params.md`.
+Bands, burst distance, hop cap: `docs/params.md`.
+There is still no `jump` verb; hop is `move` semantics.
 
 A new `move` replaces the previous move intent (latest-command-wins).
 `move` cancels `charging` and `resting`.

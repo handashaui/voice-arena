@@ -46,6 +46,8 @@ func _run() -> int:
 	c.apply_move_dir(Vector2.RIGHT, 400.0)
 	if str(c.locomotion_clip()) != "walk":
 		fails.append("walk clip after move, got '%s'" % c.locomotion_clip())
+	if c.is_hopping():
+		fails.append("right burst should not hop")
 
 	var seen := {}
 	for i in 40:
@@ -66,6 +68,12 @@ func _run() -> int:
 	c.begin_cast()
 	if str(c.locomotion_clip()) != "casting":
 		fails.append("casting clip, got '%s'" % c.locomotion_clip())
+
+	c.apply_stop()
+	c.can_jump = true
+	c.apply_move_dir(Vector2(0, -1), 320.0)
+	if not c.is_hopping():
+		fails.append("up move on jumper should hop, not run to the ceiling")
 
 	if fails.is_empty():
 		print("LOCOMOTION_TEST_OK")

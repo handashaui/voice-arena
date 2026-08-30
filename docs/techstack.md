@@ -60,7 +60,8 @@ This PR does not invent a second key loader.
 Mic is local `sounddevice` duplex at 16 kHz mono int16, block 512.
 Device is the system default (`mic.device: default`).
 Preroll is 30 frames (~960 ms at 512/16k) so ASR sees the start of a word (`mic.preroll_frames`).
-VAD is Silero, window 512, speech on after 100 ms above 0.7, speech off after 300 ms below 0.7.
+VAD is Silero, window 512, speech on after 100 ms above 0.7, speech off after 900 ms below 0.7.
+TTS playback mutes the duplex capture path so loudspeaker echo cannot barge-in.
 Those numbers live in the stack YAML.
 This PR documents them.
 `Asr` / `Llm` / `TtsSession` are the classes that actually read the loaded stack.
