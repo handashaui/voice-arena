@@ -30,17 +30,28 @@ def load_catalog(path: Path | None = None) -> dict:
         raise ValueError("contracts/voices.json: voices must be a non-empty object")
     if not data.get("live_url"):
         raise ValueError("contracts/voices.json: live_url required")
-    for group_name in ("persona_default", "persona_alts"):
-        group = data.get(group_name) or {}
-        for persona, keys in group.items():
-            listed = [keys] if isinstance(keys, str) else list(keys)
-            for key in listed:
-                if key not in voices:
-                    raise ValueError(f"contracts/voices.json: {group_name}[{persona}]={key!r} missing from voices")
-                if not voices[key].get("reference_id"):
-                    raise ValueError(f"contracts/voices.json: voices[{key}] missing reference_id")
+    for key, entry in voices.items():
+        if not entry.get("reference_id"):
+            raise ValueError(f"contracts/voices.json: voices[{key}] missing reference_id")
+        if entry.get("gender") not in ("female", "male"):
+            raise ValueError(f"contracts/voices.json: voices[{key}] gender must be female or male")
+    persona_voices = data.get("persona_voices") or {}
+    for persona, slot in persona_voices.items():
+        if not isinstance(slot, dict):
+            raise ValueError(f"contracts/voices.json: persona_voices[{persona}] must be an object")
+        for gender in ("female", "male"):
+            key = slot.get(gender)
+            if key not in voices:
+                raise ValueError(f"contracts/voices.json: persona_voices[{persona}].{gender}={key!r} missing from voices")
+            if voices[key].get("gender") != gender:
+                raise ValueError(f"contracts/voices.json: voices[{key}] gender mismatch for {persona}.{gender}")
+    for persona, key in (data.get("persona_default") or {}).items():
+        if key not in voices:
+            raise ValueError(f"contracts/voices.json: persona_default[{persona}]={key!r} missing from voices")
     if FALLBACK_PERSONA not in (data.get("persona_default") or {}):
         raise ValueError(f"contracts/voices.json: persona_default.{FALLBACK_PERSONA} required")
+    if FALLBACK_PERSONA not in persona_voices:
+        raise ValueError(f"contracts/voices.json: persona_voices.{FALLBACK_PERSONA} required")
     return data
 
 
@@ -78,7 +89,7 @@ class TtsSession:
     """一次回复一条会话: start -> feed*N -> finish; audio() 持续产出 pcm 直到服务端收尾。"""
 
     def __init__(self, voice: str, stack=None):
-        """voice is a catalog key (fox-jingling) or a Fish reference_id."""
+        """voice is a catalog key (fox-female) or a Fish reference_id."""
         if not voice:
             raise ValueError("TtsSession requires a catalog key or reference_id")
         from stack import get_stack

@@ -30,6 +30,7 @@ Launch: `.venv/bin/python tools/run.py --bus ws` or `--bus stdio`.
 `--stack current|fast` loads `configs/stacks/` (default `current`).
 Captain play: `tools/play.sh --stack current` or `--stack fast`.
 Swap map: `docs/techstack.md`. Live probe: `.venv/bin/python tools/probe_stack.py --stack fast`.
+Each persona has one female and one male voice under `persona_voices` (声优 character-acting, not photoreal).
 Stdio spawn uses `tools/run_game.sh`, so Godot 4.7.2 need not be on `PATH`.
 `--stub` talks to `tools/stub_bus.py` instead of Godot.
 Gateway key is `ANTHROPIC_AUTH_TOKEN` from `~/.claude/settings.json` (LiteLLM); do not read other projects' `.env`.

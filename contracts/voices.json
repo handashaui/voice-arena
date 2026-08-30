@@ -3,51 +3,57 @@
   "model": "s2.1-pro",
   "live_url": "wss://litellm.telos-agent.com/fish_audio/v1/tts/live?model=s2.1-pro",
   "voices": {
-    "fox-jingling": {
-      "label": "精灵",
-      "reference_id": "b61e6776c64144239274379fc4445fc7",
+    "fox-female": {
+      "label": "噜妹",
+      "reference_id": "6e11bc618a194622a80f2cd42f565761",
       "lang": "zh",
-      "notes": "cute energetic young character"
+      "gender": "female",
+      "notes": "cartoon seiyuu girl; bright playful 少女, not photoreal"
     },
-    "fox-juese1": {
-      "label": "角色女1",
-      "reference_id": "c603e3c067584ae0af3bf7a44f429939",
+    "fox-male": {
+      "label": "活泼少年",
+      "reference_id": "1d22153de73c44758463bf4120759c7f",
       "lang": "zh",
-      "notes": "fox alt"
+      "gender": "male",
+      "notes": "youthful character-acting 少年, punchy combat line"
     },
-    "owl-aojiao": {
-      "label": "傲娇",
-      "reference_id": "8639d5c156bd4554b8deca511e5cade8",
+    "owl-female": {
+      "label": "傲娇学妹",
+      "reference_id": "a1600a7b5e544805bfc5a71b5be8fc9e",
       "lang": "zh",
-      "notes": "女主角1 / 傲娇"
+      "gender": "female",
+      "notes": "tsundere seiyuu; 口是心非, clear bright 少女"
     },
-    "owl-haibara": {
-      "label": "haibara2",
-      "reference_id": "6c26626eda5a43a394e964bad534a81c",
+    "owl-male": {
+      "label": "动漫男",
+      "reference_id": "b5dccb710011463ca79f884d830e2c79",
       "lang": "zh",
-      "notes": "owl alt"
+      "gender": "male",
+      "notes": "cooler dramatic anime male, not narrator"
     },
-    "weasel-huobao": {
-      "label": "火爆女声",
-      "reference_id": "df5d3404030f4c3a90f638931f3471d5",
+    "weasel-female": {
+      "label": "带刺少女",
+      "reference_id": "e4a00c17e33a48d6baf7f17667637d55",
       "lang": "zh",
-      "notes": "weasel default"
+      "gender": "female",
+      "notes": "sassy aggressive 少女, character-acting"
     },
-    "weasel-adxuejie": {
-      "label": "AD学姐",
-      "reference_id": "7f92f8afb8ec43bf81429cc1c9199cb1",
+    "weasel-male": {
+      "label": "热血少年",
+      "reference_id": "a4820cddb419424eba5b22a2cbed747a",
       "lang": "zh",
-      "notes": "weasel alt"
+      "gender": "male",
+      "notes": "hot-blooded 少年 protagonist energy"
     }
   },
-  "persona_default": {
-    "fox": "fox-jingling",
-    "owl": "owl-aojiao",
-    "weasel": "weasel-huobao"
+  "persona_voices": {
+    "fox": { "female": "fox-female", "male": "fox-male" },
+    "owl": { "female": "owl-female", "male": "owl-male" },
+    "weasel": { "female": "weasel-female", "male": "weasel-male" }
   },
-  "persona_alts": {
-    "fox": ["fox-juese1"],
-    "owl": ["owl-haibara"],
-    "weasel": ["weasel-adxuejie"]
+  "persona_default": {
+    "fox": "fox-female",
+    "owl": "owl-female",
+    "weasel": "weasel-male"
   }
 }

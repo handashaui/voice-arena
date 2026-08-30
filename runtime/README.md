@@ -19,7 +19,8 @@ tools/play.sh --stack current
 `--stub` talks to `tools/stub_bus.py` instead of Godot.
 `--text` injects one command and skips mic / VAD / ASR.
 `--persona fox|owl|weasel` selects kit + prompt (default `fox`).
-TTS voices live in `contracts/voices.json`; `TtsSession` looks up `persona_default`.
+TTS voices live in `contracts/voices.json`.
+Each 精灵 has one female and one male 声优 voice in `persona_voices`; `TtsSession` uses `persona_default`.
 `--llm-model` / `--voice` override one run.
 Swap map: `docs/techstack.md`.
 
