@@ -79,7 +79,7 @@ def parse_args(argv=None):
         "--persona",
         default=DEFAULT_PERSONA,
         choices=choices,
-        help="persona id from contracts/personas.json (default fox)",
+        help="persona id from contracts/personas.json (default fox). TTS uses contracts/voices.json persona_default.",
     )
     stack_names = ", ".join(available_stacks()) or DEFAULT_STACK
     p.add_argument(
@@ -128,13 +128,14 @@ async def play_turn(
     log_fn,
     default_skill: str = "fireball",
     allowed_skills=None,
+    tts_voice: str | None = None,
 ):
     """One LLM turn: content -> speech (+ TTS), tool_calls -> action. Epoch-gated."""
     session = None
     started = None
     if use_tts:
         from tts import TtsSession
-        session = TtsSession()
+        session = TtsSession(tts_voice)
         started = asyncio.create_task(session.start())
 
     reply_text = ""
@@ -257,6 +258,14 @@ async def run(args):
     epoch = 0
     t0 = time.monotonic()
     mic = None
+    tts_voice = None
+    if not args.no_tts:
+        from tts import voice_key_for_persona
+        if args.voice:
+            tts_voice = (args.stack_cfg.get("tts") or {}).get("voice") or args.voice
+        else:
+            tts_voice = voice_key_for_persona(args.persona)
+        log(f"tts persona={args.persona} voice={tts_voice}")
 
     def epoch_get():
         return epoch
@@ -282,6 +291,7 @@ async def run(args):
             log_fn=log_fn,
             default_skill=script.default_skill,
             allowed_skills=script.skill_ids,
+            tts_voice=tts_voice,
         )
         if text:
             script.me_said(text)
