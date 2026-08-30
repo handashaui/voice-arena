@@ -5,6 +5,9 @@ const ARENA_H := 720.0
 const ARENA := {"w": 1280, "h": 720, "origin": "top_left", "y_down": true, "unit": "px"}
 const ORIGIN_OFFSET := 32.0
 const VERBS := ["move", "stop", "charge", "rest", "cast"]
+const DEFAULT_PERSONA := "fox"
+const _CreatureGD := preload("res://creature.gd")
+const _ProjectileGD := preload("res://projectile.gd")
 const PROJ_DEFAULTS := {
 	"speed": 640.0,
 	"damage": 20.0,
@@ -19,6 +22,7 @@ const PROJ_DEFAULTS := {
 }
 
 var skills := {}
+var personas := {}
 var creatures := {}
 var walls := []
 var bus: Node
@@ -27,15 +31,20 @@ var _chroma: ShaderMaterial
 var _tex_hero := {}
 var _tex_enemy := {}
 var _tex_fireball: Texture2D
+var _tex_tornado: Texture2D
+var _tex_melee: Texture2D
 var _hud: Label
 var _last_dt := 1.0 / 60.0
+var _windups: Array = []
 
 
 func _ready() -> void:
 	Engine.time_scale = 1.0
 	get_tree().paused = false
+	_windups = []
 	_build_arena()
 	_load_skills()
+	_load_personas()
 	_load_art()
 	_spawn_creatures()
 	bus = $Bus
@@ -50,6 +59,7 @@ func _physics_process(delta: float) -> void:
 		get_tree().paused = false
 	if bus:
 		bus.service_physics()
+	_tick_windups(delta)
 
 
 func _build_arena() -> void:
@@ -97,9 +107,13 @@ func _make_wall(w: Dictionary) -> void:
 	add_child(body)
 
 
-func _load_skills() -> void:
+func _contracts_path(name: String) -> String:
 	var game_dir := ProjectSettings.globalize_path("res://").rstrip("/")
-	var path := game_dir.get_base_dir().path_join("contracts").path_join("skills.json")
+	return game_dir.get_base_dir().path_join("contracts").path_join(name)
+
+
+func _load_skills() -> void:
+	var path := _contracts_path("skills.json")
 	var txt := FileAccess.get_file_as_string(path)
 	var parsed = JSON.parse_string(txt) if not txt.is_empty() else null
 	if typeof(parsed) == TYPE_DICTIONARY:
@@ -108,10 +122,28 @@ func _load_skills() -> void:
 		printerr("va-bus: could not load skills.json at %s, using fireball fallback" % path)
 		skills = {
 			"fireball": {
-				"speed": 640, "damage": 20, "lifetime": 2.0, "radius": 12,
+				"kind": "projectile", "speed": 640, "damage": 20, "lifetime": 2.0, "radius": 12,
 				"mp_cost": 10, "hp_cost": 0, "pierce": 0, "homing": false,
-				"knockback": 160, "friendly_fire": false, "cooldown": 0.6,
-				"windup": 0.15,
+				"knockback": 160, "friendly_fire": false, "cooldown": 0.6, "windup": 0.15,
+			}
+		}
+
+
+func _load_personas() -> void:
+	var path := _contracts_path("personas.json")
+	var txt := FileAccess.get_file_as_string(path)
+	var parsed = JSON.parse_string(txt) if not txt.is_empty() else null
+	if typeof(parsed) == TYPE_DICTIONARY:
+		personas = parsed
+	else:
+		printerr("va-bus: could not load personas.json at %s, using fox fallback" % path)
+		personas = {
+			"fox": {
+				"id": "fox",
+				"name": "火狐",
+				"stats": {"hp_max": 100, "mp_max": 50, "move_speed": 320},
+				"locomotion": {"fly": false, "jump": true},
+				"skills": ["fireball", "iron_claw"],
 			}
 		}
 
@@ -136,6 +168,8 @@ func _load_art() -> void:
 	var enemy := _load_tex(d.path_join("pixel-enemy.png"), Color(0.45, 0.62, 0.78))
 	_tex_enemy = {"idle": enemy, "charging": enemy, "casting": enemy, "dead": enemy}
 	_tex_fireball = _load_tex(d.path_join("pixel-fireball.png"), Color(1.0, 0.45, 0.12))
+	_tex_tornado = _blob(Color(0.45, 0.78, 0.72), 64)
+	_tex_melee = _blob(Color(0.95, 0.75, 0.28), 32)
 
 
 func _load_tex(path: String, fallback: Color) -> Texture2D:
@@ -159,11 +193,13 @@ func _blob(color: Color, size: int) -> Texture2D:
 
 
 func _spawn_creatures() -> void:
-	var c1 := Creature.new()
+	var c1 := _CreatureGD.new()
 	c1.setup("c1", 0, Vector2(200, 360), Vector2.RIGHT, _tex_hero, true, Vector2(ARENA_W, ARENA_H), _chroma)
 	add_child(c1)
 	creatures["c1"] = c1
-	var e1 := Creature.new()
+	if personas.has(DEFAULT_PERSONA):
+		c1.apply_persona(personas[DEFAULT_PERSONA], true)
+	var e1 := _CreatureGD.new()
 	e1.setup("e1", 1, Vector2(980, 360), Vector2.LEFT, _tex_enemy, false, Vector2(ARENA_W, ARENA_H), _chroma)
 	add_child(e1)
 	creatures["e1"] = e1
@@ -195,6 +231,22 @@ func has_creature(id: String) -> bool:
 	return creatures.has(id)
 
 
+func persona_ids() -> Array:
+	return personas.keys()
+
+
+func bind_persona(actor_id: String, persona_id: String) -> Dictionary:
+	if not personas.has(persona_id):
+		return {"ok": false, "code": "unknown_persona", "msg": "unknown persona %s" % persona_id}
+	if not creatures.has(actor_id):
+		return {"ok": false, "code": "bind_failed", "msg": "unknown actor"}
+	var c = creatures[actor_id]
+	var row: Dictionary = personas[persona_id]
+	var refill: bool = c.persona != persona_id
+	c.apply_persona(row, refill)
+	return {"ok": true, "persona": persona_id}
+
+
 func first_unbound(bound: Array) -> String:
 	for id in ["c1", "e1"]:
 		if not (id in bound):
@@ -209,7 +261,7 @@ func entity_pos(id: String):
 		if w["id"] == id:
 			return w["pos"]
 	for p in $Projectiles.get_children():
-		if p is Projectile and p.eid == id:
+		if p.is_in_group("projectile") and p.eid == id:
 			return p.position
 	return null
 
@@ -241,7 +293,7 @@ func apply_action(payload: Dictionary, bound_actor: String) -> Dictionary:
 		return _ack(false, verb, epoch, actor_id, "unknown_verb", "verb not in the five")
 	if not creatures.has(actor_id):
 		return _ack(false, verb, epoch, actor_id, "unknown_entity", "actor not in world")
-	var c: Creature = creatures[actor_id]
+	var c = creatures[actor_id]
 	if c.cstate == "dead" and verb != "":
 		return _ack(false, verb, epoch, actor_id, "dead", "actor is dead")
 	if c.cstate == "stunned":
@@ -261,16 +313,18 @@ func apply_action(payload: Dictionary, bound_actor: String) -> Dictionary:
 	return _ack(false, verb, epoch, actor_id, "unknown_verb", "verb not in the five")
 
 
-func _verb_move(c: Creature, p: Dictionary, epoch: int) -> Dictionary:
+func _verb_move(c, p: Dictionary, epoch: int) -> Dictionary:
 	if c.cstate == "resting":
 		return _ack(false, "move", epoch, c.eid, "busy", "actor is resting")
+	if c.is_dashing():
+		return _ack(false, "move", epoch, c.eid, "busy", "actor is dashing")
 	var has_pt := p.has("x") or p.has("y")
 	var has_dir := p.has("dx") or p.has("dy")
 	if has_pt and has_dir:
 		return _ack(false, "move", epoch, c.eid, "bad_args", "point and direction both present")
 	if not has_pt and not has_dir:
 		return _ack(false, "move", epoch, c.eid, "bad_args", "need x,y or dx,dy")
-	var speed := Creature.DEFAULT_SPEED
+	var speed: float = float(c.native_speed)
 	if p.has("speed"):
 		if not _is_num(p["speed"]) or not is_finite(float(p["speed"])):
 			return _ack(false, "move", epoch, c.eid, "bad_args", "speed not finite")
@@ -293,21 +347,25 @@ func _verb_move(c: Creature, p: Dictionary, epoch: int) -> Dictionary:
 	return _ack(true, "move", epoch, c.eid, "", "")
 
 
-func _verb_charge(c: Creature, p: Dictionary, epoch: int) -> Dictionary:
+func _verb_charge(c, p: Dictionary, epoch: int) -> Dictionary:
+	if c.is_dashing():
+		return _ack(false, "charge", epoch, c.eid, "busy", "actor is dashing")
 	if not p.has("on") or typeof(p["on"]) != TYPE_BOOL:
 		return _ack(false, "charge", epoch, c.eid, "bad_args", "on bool required")
 	c.apply_charge(bool(p["on"]))
 	return _ack(true, "charge", epoch, c.eid, "", "")
 
 
-func _verb_rest(c: Creature, p: Dictionary, epoch: int) -> Dictionary:
+func _verb_rest(c, p: Dictionary, epoch: int) -> Dictionary:
+	if c.is_dashing():
+		return _ack(false, "rest", epoch, c.eid, "busy", "actor is dashing")
 	if not p.has("on") or typeof(p["on"]) != TYPE_BOOL:
 		return _ack(false, "rest", epoch, c.eid, "bad_args", "on bool required")
 	c.apply_rest(bool(p["on"]))
 	return _ack(true, "rest", epoch, c.eid, "", "")
 
 
-func _verb_cast(c: Creature, p: Dictionary, epoch: int) -> Dictionary:
+func _verb_cast(c, p: Dictionary, epoch: int) -> Dictionary:
 	if c.cstate == "resting":
 		return _ack(false, "cast", epoch, c.eid, "busy", "actor is resting")
 	if not p.has("skill"):
@@ -315,6 +373,8 @@ func _verb_cast(c: Creature, p: Dictionary, epoch: int) -> Dictionary:
 	var skill := str(p["skill"])
 	if not skills.has(skill):
 		return _ack(false, "cast", epoch, c.eid, "unknown_skill", "unknown skill %s" % skill)
+	if not c.knows(skill):
+		return _ack(false, "cast", epoch, c.eid, "not_learned", "persona %s has not learned %s" % [c.persona, skill])
 	var desc := _merge_proj(skills[skill], p.get("proj", {}))
 	if float(c.cd.get(skill, 0.0)) > 0.0:
 		return _ack(false, "cast", epoch, c.eid, "on_cooldown", "cd %s %s" % [skill, c.cd[skill]])
@@ -335,7 +395,7 @@ func _verb_cast(c: Creature, p: Dictionary, epoch: int) -> Dictionary:
 		return _ack(false, "cast", epoch, c.eid, aim_res["code"], aim_res["msg"])
 	var dir: Vector2 = aim_res["dir"]
 	var home_id := str(aim_res.get("entity", ""))
-	var ch := c.consume_charge()
+	var ch: float = float(c.consume_charge())
 	if ch > 0.0:
 		desc["damage"] = float(desc["damage"]) * (1.0 + ch)
 	c.mp = maxf(0.0, c.mp - mp_cost)
@@ -343,20 +403,172 @@ func _verb_cast(c: Creature, p: Dictionary, epoch: int) -> Dictionary:
 	var cd_secs := float(skills[skill].get("cooldown", 0.0)) if typeof(skills[skill]) == TYPE_DICTIONARY else 0.0
 	c.set_cooldown(skill, cd_secs)
 	c.facing = dir
-	var windup := Creature.CAST_SECS
-	if typeof(skills[skill]) == TYPE_DICTIONARY and skills[skill].has("windup"):
-		windup = float(skills[skill]["windup"])
+	if c.is_dashing():
+		c.finish_dash(false)
+	var windup := float(desc.get("windup", 0.0))
 	c.begin_cast(windup)
-	_spawn_projectile(skill, c, origin, dir, desc, home_id)
+	var job := {
+		"left": windup,
+		"eid": c.eid,
+		"skill": skill,
+		"origin": origin,
+		"dir": dir,
+		"desc": desc,
+		"home_id": home_id,
+	}
+	if windup <= 0.0001:
+		_execute_skill(job)
+	else:
+		_windups.append(job)
 	return _ack(true, "cast", epoch, c.eid, "", "")
 
 
-func _spawn_projectile(skill: String, c: Creature, origin: Vector2, dir: Vector2, desc: Dictionary, home_id: String) -> void:
+func _tick_windups(delta: float) -> void:
+	if _windups.is_empty():
+		return
+	var keep: Array = []
+	for job in _windups:
+		job["left"] = float(job.get("left", 0.0)) - delta
+		var eid := str(job.get("eid", ""))
+		if not creatures.has(eid):
+			continue
+		var c = creatures[eid]
+		if c.cstate == "dead":
+			continue
+		if float(job["left"]) <= 0.0:
+			_execute_skill(job)
+		else:
+			keep.append(job)
+	_windups = keep
+
+
+func _execute_skill(job: Dictionary) -> void:
+	var eid := str(job.get("eid", ""))
+	if not creatures.has(eid):
+		return
+	var c = creatures[eid]
+	if c.cstate == "dead":
+		return
+	var skill := str(job.get("skill", ""))
+	var dir: Vector2 = job.get("dir", c.facing)
+	if dir.length() <= 0.0001:
+		dir = c.facing if c.facing.length() > 0.0001 else Vector2.RIGHT
+	c.facing = dir
+	var origin: Vector2 = c.position + dir * ORIGIN_OFFSET
+	var desc: Dictionary = job.get("desc", {})
+	var kind := str(desc.get("kind", "projectile"))
+	match kind:
+		"melee":
+			_spawn_melee(skill, c, origin, dir, desc)
+		"dash":
+			_start_dash(c, dir, skill, desc)
+		_:
+			_spawn_projectile(skill, c, origin, dir, desc, str(job.get("home_id", "")))
+
+
+func _skill_tex(skill: String) -> Texture2D:
+	match skill:
+		"tornado":
+			return _tex_tornado
+		"iron_claw", "flurry", "dash_cut":
+			return _tex_melee
+		_:
+			return _tex_fireball
+
+
+func _spawn_projectile(skill: String, c, origin: Vector2, dir: Vector2, desc: Dictionary, home_id: String) -> void:
 	_proj_seq += 1
-	var p := Projectile.new()
-	var tex: Texture2D = _tex_fireball
+	var p := _ProjectileGD.new()
+	var tex: Texture2D = _skill_tex(skill)
 	p.setup(self, "p-%d" % _proj_seq, skill, c.eid, c.team, origin, dir, desc, tex, _chroma, home_id)
 	$Projectiles.add_child(p)
+
+
+func _spawn_melee(skill: String, c, origin: Vector2, dir: Vector2, desc: Dictionary) -> void:
+	var m := desc.duplicate(true)
+	m["kind"] = "melee"
+	m["speed"] = 0
+	var reach := float(m.get("range", m.get("radius", 28)))
+	var rad := float(m.get("radius", reach))
+	m["radius"] = rad
+	if not m.has("lifetime"):
+		m["lifetime"] = 0.12
+	var pos: Vector2 = c.position + dir.normalized() * minf(reach * 0.5, ORIGIN_OFFSET + rad)
+	_spawn_projectile(skill, c, pos, dir, m, "")
+
+
+func _start_dash(c, dir: Vector2, skill: String, desc: Dictionary) -> void:
+	var duration := float(desc.get("duration", 0.2))
+	var speed := float(desc.get("speed", c.native_speed * 1.5))
+	c.start_dash(dir, speed, duration, {
+		"skill": skill,
+		"damage": float(desc.get("damage", 20)),
+		"up_speed": float(desc.get("up_speed", 0)),
+		"radius": float(desc.get("radius", 28)),
+		"knockback": float(desc.get("knockback", 0)),
+		"range": float(desc.get("range", 60)),
+		"desc": desc,
+	})
+
+
+func _first_enemy_near(c, radius: float):
+	for id in creatures.keys():
+		var other = creatures[id]
+		if other == c or other.cstate == "dead":
+			continue
+		if other.team == c.team:
+			continue
+		if c.position.distance_to(other.position) <= radius + c.body_radius() + other.body_radius():
+			return other
+	return null
+
+
+func on_dash_moved(c) -> void:
+	if not c.is_dashing() or c.dash_already_hit():
+		return
+	var other = _first_enemy_near(c, c.dash_radius())
+	if other == null:
+		return
+	_resolve_dash_hit(c, other)
+
+
+func on_dash_ended(c) -> void:
+	if not c.is_dashing():
+		return
+	var skill: String = str(c.dash_skill())
+	if skill == "eagle_strike":
+		c.finish_dash(true)
+	elif skill == "dash_cut":
+		_melee_from_dash(c)
+		c.finish_dash(false)
+	else:
+		c.finish_dash(false)
+
+
+func _resolve_dash_hit(c, other) -> void:
+	c.mark_dash_hit()
+	var skill: String = str(c.dash_skill())
+	var kb: Vector2 = c.facing * float(c.dash_knockback())
+	if skill == "eagle_strike":
+		other.take_hit(c.dash_damage(), kb)
+		c.finish_dash(true)
+	elif skill == "dash_cut":
+		_melee_from_dash(c)
+		c.finish_dash(false)
+	else:
+		other.take_hit(c.dash_damage(), kb)
+		c.finish_dash(false)
+
+
+func _melee_from_dash(c) -> void:
+	var desc: Dictionary = c.dash_desc()
+	var m := desc.duplicate(true)
+	m["kind"] = "melee"
+	m["hits"] = 1
+	m["lifetime"] = float(m.get("lifetime", 0.12))
+	if m.get("lifetime", 0) == 0:
+		m["lifetime"] = 0.12
+	_spawn_melee(c.dash_skill(), c, c.position + c.facing * ORIGIN_OFFSET, c.facing, m)
 
 
 func _merge_proj(catalog, override) -> Dictionary:
@@ -374,9 +586,9 @@ func _merge_proj(catalog, override) -> Dictionary:
 	return desc
 
 
-func _resolve_origin(c: Creature, p: Dictionary) -> Dictionary:
+func _resolve_origin(c, p: Dictionary) -> Dictionary:
 	if not p.has("origin") or str(p["origin"]) == "self":
-		var face := c.facing if c.facing.length() > 0.001 else Vector2.RIGHT
+		var face: Vector2 = c.facing if c.facing.length() > 0.001 else Vector2.RIGHT
 		return {"ok": true, "value": c.position + face.normalized() * ORIGIN_OFFSET}
 	var o = p["origin"]
 	if o is Array and o.size() >= 2 and _is_num(o[0]) and _is_num(o[1]):
@@ -386,7 +598,7 @@ func _resolve_origin(c: Creature, p: Dictionary) -> Dictionary:
 	return {"ok": false, "code": "bad_args", "msg": "origin must be self or [x,y]"}
 
 
-func _resolve_aim(c: Creature, p: Dictionary, origin: Vector2) -> Dictionary:
+func _resolve_aim(c, p: Dictionary, origin: Vector2) -> Dictionary:
 	if not p.has("aim") or typeof(p["aim"]) != TYPE_DICTIONARY:
 		return {"ok": false, "code": "bad_args", "msg": "aim required"}
 	var aim: Dictionary = p["aim"]
@@ -431,7 +643,7 @@ func export_state() -> Dictionary:
 		if creatures.has(id):
 			entities.append(creatures[id].export_entity())
 	for node in $Projectiles.get_children():
-		if node is Projectile:
+		if node.is_in_group("projectile"):
 			entities.append(node.export_entity())
 	for w in walls:
 		entities.append({

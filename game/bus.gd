@@ -238,11 +238,22 @@ func _on_hello(conn: Dictionary, msg: Dictionary) -> void:
 		for other in _conns:
 			if other != conn and str(other.get("actor", "")) == actor:
 				_steal(other)
+	var persona_id := str(payload.get("persona", "fox"))
+	if persona_id == "":
+		persona_id = "fox"
+	var bound: Dictionary = world.bind_persona(actor, persona_id)
+	if not bound.get("ok", false):
+		_send_error(conn, str(msg.get("id", "")), str(bound.get("code", "unknown_persona")), str(bound.get("msg", "unknown persona")))
+		return
 	conn["actor"] = actor
+	if world.has_method("set_hud"):
+		world.set_hud("va-bus v1  persona=%s" % persona_id)
 	var hello_ok := _envelope("hello_ok", str(msg.get("id", "")), {
 		"role": "game",
 		"protocol": 1,
 		"actor": actor,
+		"persona": persona_id,
+		"personas": world.persona_ids(),
 		"tick_hz": 60,
 		"state_hz": 20,
 		"arena": world.arena_info(),

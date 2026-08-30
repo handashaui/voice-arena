@@ -38,7 +38,14 @@ var cstate := "idle"
 var charge := 0.0
 var cd := {}
 var move_speed := DEFAULT_SPEED
+var native_speed := DEFAULT_SPEED
 var native_faces_right := true
+var persona := ""
+var can_fly := false
+var can_jump := false
+var learned: Array = []
+var _impulse := Vector2.ZERO
+var _dash := {}
 
 var _move_point := false
 var _move_dir := false
@@ -69,6 +76,9 @@ func setup(p_id: String, p_team: int, p_pos: Vector2, p_facing: Vector2, p_tex: 
 	native_faces_right = p_faces_right
 	_arena = p_arena
 	_chroma = chroma
+	learned = []
+	_dash = {}
+	_impulse = Vector2.ZERO
 	motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
 	collision_layer = LAYER_CREATURE
 	collision_mask = LAYER_WALL
@@ -132,9 +142,106 @@ func _ready() -> void:
 	add_child(_bubble)
 
 
+func apply_persona(row: Dictionary, refill: bool) -> void:
+	persona = str(row.get("id", ""))
+	var stats = row.get("stats", {})
+	if typeof(stats) != TYPE_DICTIONARY:
+		stats = {}
+	hp_max = float(stats.get("hp_max", hp_max))
+	mp_max = float(stats.get("mp_max", mp_max))
+	native_speed = float(stats.get("move_speed", native_speed))
+	move_speed = native_speed
+	if refill:
+		hp = hp_max
+		mp = mp_max
+	else:
+		hp = minf(hp, hp_max)
+		mp = minf(mp, mp_max)
+	var loc = row.get("locomotion", {})
+	if typeof(loc) != TYPE_DICTIONARY:
+		loc = {}
+	can_fly = bool(loc.get("fly", false))
+	can_jump = bool(loc.get("jump", false))
+	learned = []
+	var sk = row.get("skills", [])
+	if sk is Array:
+		for s in sk:
+			learned.append(str(s))
+
+
+func knows(skill: String) -> bool:
+	return skill in learned
+
+
+func is_dashing() -> bool:
+	return not _dash.is_empty() and float(_dash.get("left", 0.0)) > 0.0
+
+
+func dash_skill() -> String:
+	return str(_dash.get("skill", ""))
+
+
+func dash_radius() -> float:
+	return float(_dash.get("radius", _radius))
+
+
+func dash_damage() -> float:
+	return float(_dash.get("damage", 0.0))
+
+
+func dash_knockback() -> float:
+	return float(_dash.get("knockback", 0.0))
+
+
+func dash_already_hit() -> bool:
+	return bool(_dash.get("hit", false))
+
+
+func dash_desc() -> Dictionary:
+	var d = _dash.get("desc", {})
+	return d if typeof(d) == TYPE_DICTIONARY else {}
+
+
+func body_radius() -> float:
+	return _radius
+
+
+func mark_dash_hit() -> void:
+	if not _dash.is_empty():
+		_dash["hit"] = true
+
+
+func start_dash(dir: Vector2, speed: float, duration: float, extra: Dictionary) -> void:
+	_clear_move()
+	_dash = extra.duplicate(true)
+	_dash["left"] = duration
+	_dash["dir"] = dir.normalized() if dir.length() > 0.0 else facing
+	_dash["speed"] = speed
+	_dash["hit"] = false
+	facing = _dash["dir"]
+	cstate = "moving"
+	_cast_left = 0.0
+
+
+func finish_dash(up_kick: bool) -> void:
+	if _dash.is_empty():
+		return
+	var up := float(_dash.get("up_speed", 0.0))
+	_dash = {}
+	velocity = Vector2.ZERO
+	if up_kick and up > 0.0:
+		_impulse = Vector2(0.0, -up)
+	if cstate != "dead" and cstate != "stunned":
+		cstate = "idle"
+
+
 func _physics_process(delta: float) -> void:
 	_tick_cd(delta)
 	_tick_speech(delta)
+	if _tick_dash(delta):
+		_clamp_arena()
+		_refresh_visuals()
+		return
 	match cstate:
 		"dead":
 			velocity = Vector2.ZERO
@@ -166,6 +273,7 @@ func _physics_process(delta: float) -> void:
 			_charge_idle += delta
 			if _charge_idle >= CHARGE_IDLE_DECAY_SECS:
 				charge = 0.0
+	_apply_impulse(delta)
 	_clamp_arena()
 	_refresh_visuals()
 
@@ -281,9 +389,11 @@ func apply_rest(on: bool) -> void:
 		cstate = "idle"
 
 
-func begin_cast(secs: float = -1.0) -> void:
-	_cast_left = CAST_SECS if secs < 0.0 else maxf(0.0, secs)
+func begin_cast(secs: float = CAST_SECS) -> void:
+	_cast_left = maxf(0.0, secs)
 	cstate = "casting"
+	if _cast_left <= 0.0:
+		cstate = "moving" if _has_move() else "idle"
 
 
 func consume_charge() -> float:
@@ -339,6 +449,9 @@ func export_entity() -> Dictionary:
 		"state": cstate,
 		"charge": charge,
 		"cd": cd_out,
+		"persona": persona,
+		"fly": can_fly,
+		"jump": can_jump,
 	}
 
 
@@ -347,6 +460,43 @@ func _die() -> void:
 	cstate = "dead"
 	_clear_move()
 	charge = 0.0
+
+
+func _tick_dash(delta: float) -> bool:
+	if _dash.is_empty():
+		return false
+	_dash["left"] = float(_dash.get("left", 0.0)) - delta
+	var dir: Vector2 = _dash.get("dir", facing)
+	if dir.length() <= 0.0001:
+		dir = facing if facing.length() > 0.0001 else Vector2.RIGHT
+	facing = dir.normalized()
+	velocity = facing * float(_dash.get("speed", native_speed))
+	move_and_slide()
+	_apply_impulse(delta)
+	var w := get_parent()
+	if w and w.has_method("on_dash_moved"):
+		w.on_dash_moved(self)
+	if _dash.is_empty():
+		return true
+	if float(_dash.get("left", 0.0)) <= 0.0:
+		if w and w.has_method("on_dash_ended"):
+			w.on_dash_ended(self)
+		elif not _dash.is_empty():
+			finish_dash(false)
+	return true
+
+
+func _apply_impulse(delta: float) -> void:
+	if _impulse.length() <= 0.5:
+		_impulse = Vector2.ZERO
+		return
+	if cstate == "dead":
+		_impulse = Vector2.ZERO
+		return
+	velocity += _impulse
+	if cstate != "charging" and cstate != "resting" and not is_dashing():
+		move_and_slide()
+	_impulse = _impulse.move_toward(Vector2.ZERO, 900.0 * delta)
 
 
 func _clamp_point(pt: Vector2) -> Vector2:

@@ -3,7 +3,8 @@
 Godot 4.7.2-stable (standard GDScript build, not .NET) world for va-bus v1.
 
 The game is the server side of `contracts/protocol.md`.
-It loads `contracts/skills.json` at runtime.
+It loads `contracts/skills.json` and `contracts/personas.json` at runtime.
+`hello.persona` binds a catalog row onto the actor (default `fox`).
 It does not talk to `runtime/`.
 
 ## Run

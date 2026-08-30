@@ -8,10 +8,12 @@ This file is the project's committed home for project-intrinsic agent knowledge:
 
 `contracts/` is the source of truth both lanes implement against, independently.
 Read `contracts/protocol.md` for the wire spec.
-The game loads `contracts/skills.json`.
-The Python controller loads `contracts/tools.json`.
+The game loads `contracts/skills.json` and `contracts/personas.json`.
+The Python controller loads `contracts/tools.json` and `contracts/personas.json`.
+`--persona fox|owl|weasel` selects kit + prompt (default `fox`) and sends `hello.persona`.
 v1 includes both transports: stdio (NDJSON, logs on stderr) and websocket (one JSON text frame per object).
 Do not invent new message types for new skills; add a row to `skills.json` and keep using `verb: "cast"`.
+Playable characters are rows in `personas.json`, not new verbs or a select UI.
 
 ## How to run
 

@@ -6,9 +6,11 @@ Codec: UTF-8 JSON.
 
 This file is the human-readable wire spec.
 `skills.json` is the skill catalog the game loads at runtime.
+`personas.json` is the playable character library (stats, locomotion, kit, system prompt).
 `tools.json` is the OpenAI function-calling table the Python controller binds to.
-The three files must stay mutually consistent.
+The four files must stay mutually consistent.
 New skills are rows in `skills.json`, never new message types or verbs.
+New playable characters are rows in `personas.json`. The controller selects one with `--persona` and sends that id on `hello`.
 
 Feel numbers (move bands, jump cap, fireball speed, charge/rest) live in `docs/params.md`.
 When a documented default in this file disagrees with `docs/params.md` on a combat value, patch this file.
@@ -117,7 +119,8 @@ Controller sends:
   "payload": {
     "role": "controller",
     "protocol": 1,
-    "actor": "c1"
+    "actor": "c1",
+    "persona": "fox"
   }
 }
 ```
@@ -135,6 +138,8 @@ Game replies:
     "role": "game",
     "protocol": 1,
     "actor": "c1",
+    "persona": "fox",
+    "personas": ["fox", "owl", "weasel"],
     "tick_hz": 60,
     "state_hz": 20,
     "arena": {"w": 1280, "h": 720, "origin": "top_left", "y_down": true, "unit": "px"}
@@ -148,9 +153,12 @@ Rules:
 - Default 1v1: `c1` is the player creature, `e1` is the opponent.
 - If `actor` is omitted, game binds the first unbound creature.
 - If `actor` is unknown or already bound to a live connection, `error` with `code: "bind_failed"`.
+- `persona` is optional. Default `"fox"`. The game loads that row from `personas.json` and applies `stats` / `locomotion` / `skills` to the bound actor.
+- `hello_ok` echoes `persona` and may include `personas` (id list the game loaded).
+- Unknown `persona` id → `error` with `code: "unknown_persona"`. The game does not bind.
 - Until `hello_ok`, the game ignores `action` / `speech`.
 - After bind, the game starts sending `state`.
-- Reconnect: a new `hello` with the same `actor` steals the bind. The old socket is closed. World is not reset.
+- Reconnect: a new `hello` with the same `actor` steals the bind. The old socket is closed. World is not reset. A different `persona` on reconnect rebinds the kit and refills hp/mp to the new maxima.
 
 ## World-state report (`type: "state"`)
 
@@ -180,7 +188,10 @@ Game → controller, 20 Hz, full snapshot.
         "mp_max": 50.0,
         "state": "moving",
         "charge": 0.0,
-        "cd": {"fireball": 0.4}
+        "cd": {"fireball": 0.4},
+        "persona": "fox",
+        "fly": false,
+        "jump": true
       },
       {
         "id": "e1",
@@ -195,7 +206,10 @@ Game → controller, 20 Hz, full snapshot.
         "mp_max": 50.0,
         "state": "idle",
         "charge": 0.0,
-        "cd": {}
+        "cd": {},
+        "persona": "",
+        "fly": false,
+        "jump": false
       },
       {
         "id": "p-42",
@@ -275,6 +289,9 @@ Obstacle `state` is `idle`.
 | --- | --- | --- |
 | `charge` | float 0..1 | 蓄力进度. 0 when not charging |
 | `cd` | object string→float | Remaining cooldown seconds keyed by skill id |
+| `persona` | string | Bound persona id. Empty if none. Unknown fields remain ignored. |
+| `fly` | bool | `locomotion.fly` from the persona row |
+| `jump` | bool | `locomotion.jump` from the persona row. Flag only; there is no `jump` verb. |
 
 **projectile**
 
@@ -347,7 +364,7 @@ Game normalizes `(dx,dy)` and keeps moving until `stop`, a new `move`, `rest`, `
 {"verb": "move", "epoch": 3, "dx": 1.0, "dy": 0.0}
 ```
 
-Optional `speed` (px/s) overrides the creature default (`320`, fox / v1).
+Optional `speed` (px/s) overrides the bound creature's persona `move_speed` (fox / v1 default `320`).
 Clamped to `[0, 480]`.
 Bands and why: `docs/params.md`.
 
@@ -405,14 +422,15 @@ Not on the wire.
     "radius": 12,
     "mp_cost": 10,
     "pierce": 0,
-    "homing": false
+    "homing": false,
+    "windup": 0.15
   }
 }
 ```
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `skill` | string | yes | Catalog id. Unknown id → ack `unknown_skill` |
+| `skill` | string | yes | Catalog id. Unknown id → ack `unknown_skill`. Known id not in the bound persona's kit → ack `not_learned`. |
 | `origin` | `"self"` or `[x,y]` | no | Default `"self"` = actor center + 32 px along facing |
 | `aim` | object | yes | Exactly one of: `dx,dy` direction; `x,y` target point; `entity` id to aim at now (not homing unless `proj.homing`) |
 | `proj` | object | no | Overrides merged onto the catalog row |
@@ -425,33 +443,49 @@ Charge interaction (game-side, not on the wire): if `actor.charge > 0` at cast, 
 
 ## Projectile / skill descriptors
 
-`proj` on the wire and the catalog row in `contracts/skills.json` share this shape, except `cooldown` which is catalog-only.
+Each `skills.json` row has a `kind`. `cast` stays the only skill verb.
+
+| `kind` | Skills | Execution |
+| --- | --- | --- |
+| `projectile` | `fireball`, `tornado` | Traveling hit circle. Same path as v1 fireball. |
+| `melee` | `iron_claw`, `flurry` | Short-lived hitbox at the caster. No traveling bullet. `hits` > 1 pulses the same target. |
+| `dash` | `eagle_strike`, `dash_cut` | Timed velocity toward aim. `eagle_strike` lasts **3.0s**; a hit stops the dash and applies `up_speed` on **-y** (up; +y is down). A miss applies that same kick at t=3s. `dash_cut` is a short dash, then a melee hit. |
+
+`proj` on the wire is merged onto the catalog row. `cooldown` is catalog-only.
 
 | Field | Type | Omitted default | fireball (`skills.json`) | Meaning |
 | --- | --- | --- | --- | --- |
-| `speed` | number px/s | 640 | 640 | Travel speed. Fireball is 2× fox move (320), half-arena in ~1 s |
-| `damage` | number | 20 | 20 | HP subtracted on hit |
-| `lifetime` | number s | 2.0 | 2.0 | Despawn after this |
+| `kind` | string | `projectile` | `projectile` | `projectile` \| `melee` \| `dash` |
+| `name` | string | (id) | 火球术 | Chinese label. Catalog only. |
+| `speed` | number px/s | 640 | 640 | Travel or dash speed. Fireball is **2×** fox move (320), half-arena in ~1 s. |
+| `damage` | number | 20 | 20 | HP subtracted on hit (per melee pulse) |
+| `lifetime` | number s | 2.0 | 2.0 | Projectile / melee hitbox lifetime |
 | `radius` | number px | 12 | 12 | Hit circle |
 | `mp_cost` | number | 10 | 10 | Reject `insufficient_mp` if actor.mp < cost |
 | `hp_cost` | number | 0 | 0 | Same for hp |
-| `pierce` | int | 0 | 0 | Extra hits after the first. 0 = die on first hit |
+| `pierce` | int | 0 | 0 | Extra projectile hits after the first. 0 = die on first hit |
 | `homing` | bool | false | false | If true and `aim.entity` set, steer toward that id each tick |
 | `knockback` | number | 0 | 160 | px/s impulse on hit |
 | `friendly_fire` | bool | false | false | If false, ignore same `team` |
 | `cooldown` | number s | (none) | 0.6 | Catalog only. Remaining time is `cd[skill]` on the creature |
-| `windup` | number s | (none) | 0.15 | Catalog only. Seconds in `casting` before the creature returns to idle/moving |
+| `windup` | number s | 0 | 0.15 | Casting state time before the skill releases. Voice may raise it with damage/size. |
+| `range` | number px | 0 | (n/a) | Melee reach. `dash_cut` uses it for the follow-up hit. |
+| `duration` | number s | 0 | (n/a) | Dash length. `eagle_strike` is 3.0. |
+| `hits` | int | 1 | (n/a) | Melee pulses (`flurry` is 3). |
+| `up_speed` | number px/s | 0 | (n/a) | `eagle_strike` upward kick (`-y`). Catalog 480 px/s; gravity hop, not a ceiling slam. |
 
-The catalog row wins for fireball.
+Numbers: `docs/params.md`. Catalog row wins for fireball (`speed` 640, `knockback` 160).
 The omitted-field default for `knockback` remains `0` for skills that do not set it.
+The omitted-field default for `speed` is 640.
 
-Adding a skill: append a key to `contracts/skills.json`.
+Adding a skill: append a key to `contracts/skills.json` and, if a persona should know it, add that id to `personas.json`.
 No new message type.
 The LLM tool description lists known `skill` ids.
 The game rejects unknown ids rather than inventing behavior.
+A persona may only `cast` ids in its `skills` list.
 
-v1 ships one skill, `fireball`.
-Placeholder rows for persona skills (`iron_claw`, `eagle_strike`, `tornado`, `flurry`, `dash_cut`) live in `docs/params.md` until that catalog lands.
+v1 ships six skills: `fireball`, `iron_claw`, `eagle_strike`, `tornado`, `flurry`, `dash_cut`.
+Feel numbers live in `docs/params.md`.
 
 ## LLM tools (`contracts/tools.json`)
 
@@ -471,12 +505,16 @@ Controller mapping from a tool_call to a wire `action`:
 2. `arguments` JSON → payload fields.
 3. LLM `cast.tx` / `cast.ty` → wire `aim: {x: tx, y: ty}`.
 4. LLM `cast.dx` / `cast.dy` → wire `aim: {dx, dy}`.
-5. LLM `speed` / `damage` / `lifetime` → wire `proj: {…}` (only provided keys).
-6. Missing `skill` → `"fireball"`.
+5. LLM `speed` / `damage` / `lifetime` / `radius` / `windup` → wire `proj: {…}` (only provided keys).
+6. Missing `skill` → the bound persona's first kit id. Callers without a persona (tests) still default to `"fireball"`.
 7. Missing aim → actor `facing` (wire `aim: {dx, dy}` from current facing).
 8. Allocate `id`, stamp `epoch`.
+9. If the controller knows the kit, a `cast` whose `skill` is not in that list is dropped before send.
 
-The LLM `cast` tool does not expose `origin`, `aim.entity`, `radius`, `mp_cost`, `hp_cost`, `pierce`, `homing`, `knockback`, or `friendly_fire`.
+The runtime advertises only the bound persona's skill ids on the `cast` tool.
+Do not add one LLM tool per skill.
+
+The LLM `cast` tool does not expose `origin`, `aim.entity`, `mp_cost`, `hp_cost`, `pierce`, `homing`, `knockback`, or `friendly_fire`.
 Those exist on the wire and in `skills.json`.
 The controller may set them; the v1 tool table does not ask the model for them.
 
@@ -567,6 +605,7 @@ Reject:
 | `bad_args` | Missing aim, both point and direction, non-finite number |
 | `unknown_verb` | `verb` not in the five |
 | `unknown_skill` | `skill` not in catalog |
+| `not_learned` | `skill` is in the catalog but not in the bound persona's kit |
 | `unknown_entity` | `aim.entity` or `actor` not in world |
 | `insufficient_mp` | mp < `mp_cost` |
 | `insufficient_hp` | hp < `hp_cost` |
@@ -581,7 +620,7 @@ Correlation: controller keeps `id → (verb, epoch, t_sent)` until ack or 1s tim
 Timeout is a controller log line, not a retry.
 The controller does **not** block the LLM/TTS loop on ack.
 
-`error` (not `ack`) is for the bus itself: malformed JSON, binary WS frame, version mismatch on a non-action, bind failure.
+`error` (not `ack`) is for the bus itself: malformed JSON, binary WS frame, version mismatch on a non-action, bind failure, unknown persona.
 
 ```json
 {
@@ -595,6 +634,8 @@ The controller does **not** block the LLM/TTS loop on ack.
     "msg": "actor already bound"
   }
 }
+
+`unknown_persona` is an `error` on `hello`, not an `ack`.
 ```
 
 After a protocol `error` with `code: "bad_version"` the sender must stop.
@@ -635,14 +676,14 @@ A game implementation is conformant if it:
 
 1. Ticks at 60 Hz regardless of bus state.
 2. Emits `state` at 20 Hz after `hello_ok`.
-3. Accepts the five verbs and the fireball descriptor.
+3. Accepts the five verbs and catalog `kind` rows (`projectile`, `melee`, `dash`).
 4. Acks every action with the same `id`.
 5. Speaks NDJSON on stdio and JSON text frames on WS from the same apply-action / export-state functions.
 
 A controller implementation is conformant if it:
 
 1. Sends `hello` then waits for `hello_ok` before actions.
-2. Maps the five OpenAI tools onto `action` messages.
+2. Maps the five OpenAI tools onto `action` messages, with `cast` advertising only the bound persona's skill ids.
 3. Sends `speech` for LLM content on the same bus.
 4. Drops stale-epoch sends.
 5. Reads state without blocking the VAD/ASR loop.

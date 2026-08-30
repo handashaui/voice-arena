@@ -54,7 +54,7 @@ First open imports the `game/` project (writes gitignored `game/.godot/`).
 
 ## Hand-drive the bus
 
-Proves handshake, 20 Hz `state`, the five verbs, fireball, and speech without the voice lane:
+Proves handshake, 20 Hz `state`, the five verbs, fireball / iron_claw / tornado, and speech without the voice lane:
 
 ```
 .venv/bin/python tools/bus_drive.py stdio
@@ -91,9 +91,11 @@ Stub bus, no Godot, no mic:
 
 ```
 .venv/bin/python tools/run.py --bus ws --stub --text "冲上去用火球" --no-tts --fake-llm
+.venv/bin/python tools/run.py --bus ws --persona owl
 ```
 
 `--stub` talks to `tools/stub_bus.py`.
 `--text` injects one spoken command and skips mic / VAD / ASR.
+`--persona fox|owl|weasel` selects the kit and system prompt (default `fox`) and binds it on `hello`.
 Gateway key (live LLM/TTS only): `ANTHROPIC_AUTH_TOKEN` from `~/.claude/settings.json`, or `LITELLM_API_KEY`.
 Do not copy keys from other projects' `.env` files.

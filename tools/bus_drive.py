@@ -236,20 +236,27 @@ def run_script(bus) -> None:
         return "c-%06d" % seq
 
     hid = cid()
-    bus.send(envelope("hello", hid, {"role": "controller", "protocol": 1, "actor": "c1"}))
+    bus.send(envelope("hello", hid, {"role": "controller", "protocol": 1, "actor": "c1", "persona": "fox"}))
     hello = wait_type(bus, "hello_ok", 30.0)
     assert hello.get("id") == hid, hello
     assert hello.get("v") == 1
     pl = hello["payload"]
     assert pl.get("actor") == "c1"
     assert pl.get("protocol") == 1
+    assert pl.get("persona") == "fox", pl
+    assert "fox" in (pl.get("personas") or []), pl
     assert pl.get("arena", {}).get("w") == 1280
-    print("hello_ok actor=%s tick=%s" % (pl.get("actor"), hello.get("tick")))
+    print("hello_ok actor=%s persona=%s tick=%s" % (pl.get("actor"), pl.get("persona"), hello.get("tick")))
 
     st = wait_type(bus, "state", 3.0)
     ents = {e["id"]: e for e in st["payload"]["entities"]}
     assert "c1" in ents and "e1" in ents, ents.keys()
-    print("state tick=%s c1=%s" % (st.get("tick"), ents["c1"]["pos"]))
+    c1 = ents["c1"]
+    assert c1.get("persona") == "fox", c1
+    assert c1.get("fly") is False, c1
+    assert c1.get("jump") is True, c1
+    assert c1.get("hp_max") == 100, c1
+    print("state tick=%s c1=%s" % (st.get("tick"), c1["pos"]))
 
     bus.send(envelope("ping", cid(), {}))
     pong = wait_type(bus, "pong", 3.0)
@@ -287,13 +294,63 @@ def run_script(bus) -> None:
     proj = drain_until(
         bus,
         lambda m: m.get("type") == "state"
-        and any(e.get("type") == "projectile" for e in m.get("payload", {}).get("entities", [])),
+        and any(e.get("kind") == "fireball" for e in m.get("payload", {}).get("entities", [])),
         2.5,
     )
-    pents = [e for e in proj["payload"]["entities"] if e.get("type") == "projectile"]
-    print("projectile %s pos=%s ttl=%s" % (pents[0]["id"], pents[0]["pos"], pents[0].get("ttl")))
+    pents = [e for e in proj["payload"]["entities"] if e.get("kind") == "fireball"]
+    vel = pents[0].get("vel") or [0, 0]
+    speed = (float(vel[0]) ** 2 + float(vel[1]) ** 2) ** 0.5
+    assert abs(speed - 960.0) < 1.0, "fireball speed %s want 960" % speed
+    print("projectile %s pos=%s ttl=%s speed=%s" % (pents[0]["id"], pents[0]["pos"], pents[0].get("ttl"), speed))
 
-    bus.send(envelope("speech", cid(), {"actor": "c1", "text": "看招！", "epoch": 5}))
+    a = act("cast", 6, {"skill": "iron_claw", "aim": {"dx": 1.0, "dy": 0.0}})
+    assert a["payload"]["ok"] is True
+    denied = act("cast", 6, {"skill": "tornado", "aim": {"dx": 1.0, "dy": 0.0}})
+    assert denied["payload"]["ok"] is False
+    assert denied["payload"].get("code") in ("not_learned", "unknown_skill"), denied
+
+    hid2 = cid()
+    bus.send(envelope("hello", hid2, {"role": "controller", "protocol": 1, "actor": "c1", "persona": "owl"}))
+    hello2 = wait_type(bus, "hello_ok", 8.0)
+    assert hello2.get("id") == hid2, hello2
+    assert hello2["payload"].get("persona") == "owl", hello2
+    st2 = drain_until(
+        bus,
+        lambda m: m.get("type") == "state"
+        and any(e.get("id") == "c1" and e.get("persona") == "owl" for e in m.get("payload", {}).get("entities", [])),
+        3.0,
+    )
+    owl = [e for e in st2["payload"]["entities"] if e.get("id") == "c1"][0]
+    assert owl.get("fly") is True, owl
+    assert owl.get("jump") is False, owl
+    assert owl.get("hp_max") == 70, owl
+    print("rebind owl hp_max=%s fly=%s" % (owl.get("hp_max"), owl.get("fly")))
+
+    a = act("cast", 7, {"skill": "tornado", "aim": {"dx": 1.0, "dy": 0.0}})
+    assert a["payload"]["ok"] is True
+    torn = drain_until(
+        bus,
+        lambda m: m.get("type") == "state"
+        and any(e.get("kind") == "tornado" for e in m.get("payload", {}).get("entities", [])),
+        3.0,
+    )
+    tents = [e for e in torn["payload"]["entities"] if e.get("kind") == "tornado"]
+    assert tents and float(tents[0].get("radius", 0)) >= 40.0, tents
+    print("tornado %s radius=%s" % (tents[0]["id"], tents[0].get("radius")))
+    denied2 = act("cast", 7, {"skill": "fireball", "aim": {"dx": 1.0, "dy": 0.0}})
+    assert denied2["payload"]["ok"] is False
+    assert denied2["payload"].get("code") == "not_learned", denied2
+
+    hid3 = cid()
+    bus.send(envelope("hello", hid3, {"role": "controller", "protocol": 1, "actor": "c1", "persona": "weasel"}))
+    hello3 = wait_type(bus, "hello_ok", 8.0)
+    assert hello3["payload"].get("persona") == "weasel", hello3
+    a = act("cast", 8, {"skill": "flurry", "aim": {"dx": 1.0, "dy": 0.0}})
+    assert a["payload"]["ok"] is True
+    a = act("cast", 8, {"skill": "dash_cut", "aim": {"dx": 1.0, "dy": 0.0}})
+    assert a["payload"]["ok"] is True
+
+    bus.send(envelope("speech", cid(), {"actor": "c1", "text": "看招！", "epoch": 8}))
     time.sleep(0.2)
     print("speech sent")
     print("va-bus drive ok")

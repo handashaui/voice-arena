@@ -15,9 +15,16 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "runtime"))
 
 from bus import Bus, bind_tool_call
-from loop import play_turn
+from loop import parse_args, play_turn
 from llm import FakeLlm
-from script import compact_world
+from script import (
+    Script,
+    compact_world,
+    load_personas,
+    load_skills,
+    persona_ids,
+    tools_for_persona,
+)
 
 
 def check(cond, msg):
@@ -37,7 +44,82 @@ def test_tools_json():
     tools = json.loads((ROOT / "contracts" / "tools.json").read_text(encoding="utf-8"))
     names = [t["function"]["name"] for t in tools]
     check(names == ["move", "stop", "charge", "rest", "cast"], names)
+    cast = tools[-1]["function"]
+    props = cast["parameters"]["properties"]
+    for key in ("skill", "dx", "dy", "tx", "ty", "speed", "damage", "lifetime", "radius", "windup"):
+        check(key in props, f"cast params missing {key}")
+    desc = cast["description"]
+    for skill in ("fireball", "iron_claw", "eagle_strike", "tornado", "flurry", "dash_cut"):
+        check(skill in desc, f"cast desc missing {skill}")
     print("ok tools.json")
+
+
+def test_persona_library():
+    personas = load_personas()
+    skills = load_skills()
+    check(persona_ids() == ["fox", "owl", "weasel"], persona_ids())
+    expected = {
+        "fox": {
+            "name": "火狐",
+            "stats": {"hp_max": 100, "mp_max": 50, "move_speed": 480},
+            "loc": (False, True),
+            "skills": ["fireball", "iron_claw"],
+        },
+        "owl": {
+            "name": "猫头鹰",
+            "stats": {"hp_max": 70, "mp_max": 60, "move_speed": 360},
+            "loc": (True, False),
+            "skills": ["eagle_strike", "tornado"],
+        },
+        "weasel": {
+            "name": "迅貂",
+            "stats": {"hp_max": 120, "mp_max": 40, "move_speed": 440},
+            "loc": (False, True),
+            "skills": ["flurry", "dash_cut"],
+        },
+    }
+    for pid, spec in expected.items():
+        row = personas[pid]
+        check(row["id"] == pid, row)
+        check(row["name"] == spec["name"], row)
+        check(row["stats"] == spec["stats"], row)
+        check(row["locomotion"]["fly"] is spec["loc"][0], row)
+        check(row["locomotion"]["jump"] is spec["loc"][1], row)
+        check(row["skills"] == spec["skills"], row)
+        check(row["persona"].strip(), f"{pid} empty persona")
+        script = Script(pid)
+        check(script.persona_id == pid, script.persona_id)
+        check(script.skill_ids == spec["skills"], script.skill_ids)
+        check(script.default_skill == spec["skills"][0], script.default_skill)
+        src = (ROOT / "runtime" / "script.py").read_text(encoding="utf-8")
+        check('PERSONA = """' not in src and "PERSONA = '''" not in src, "hardcoded PERSONA string still present")
+        check(row["persona"][:8] in script.system or pid in script.system or spec["name"] in script.system, script.system[:80])
+        tools = tools_for_persona(pid)
+        names = [t["function"]["name"] for t in tools]
+        check(names == ["move", "stop", "charge", "rest", "cast"], names)
+        cast = [t for t in tools if t["function"]["name"] == "cast"][0]["function"]
+        desc = cast["description"]
+        enum = (cast["parameters"]["properties"].get("skill") or {}).get("enum")
+        check(enum == spec["skills"], enum)
+        for sid in spec["skills"]:
+            check(sid in desc, f"{pid} tools missing {sid}")
+        others = set(skills) - set(spec["skills"])
+        for sid in others:
+            check(sid not in desc, f"{pid} tools leaked {sid}")
+            check(sid not in enum, f"{pid} enum leaked {sid}")
+    fox = personas["fox"]["stats"]["move_speed"]
+    check(fox == 480, fox)
+    check(skills["fireball"]["speed"] == 2 * fox, skills["fireball"]["speed"])
+    check(skills["fireball"]["kind"] == "projectile", skills["fireball"])
+    check(skills["iron_claw"]["kind"] == "melee", skills["iron_claw"])
+    check(skills["eagle_strike"]["kind"] == "dash", skills["eagle_strike"])
+    check(skills["eagle_strike"]["duration"] == 3.0, skills["eagle_strike"])
+    check(skills["tornado"]["kind"] == "projectile", skills["tornado"])
+    check(skills["flurry"]["kind"] == "melee" and skills["flurry"]["hits"] == 3, skills["flurry"])
+    check(skills["dash_cut"]["kind"] == "dash", skills["dash_cut"])
+    args = parse_args(["--persona", "owl", "--stub", "--text", "x", "--no-tts", "--fake-llm"])
+    check(args.persona == "owl", args.persona)
+    print("ok persona library")
 
 
 def test_bind():
@@ -68,6 +150,36 @@ def test_bind():
     check(rest["on"] is False, "rest off")
 
     check(bind_tool_call("hang_up", {}, 1, "c1", facing) is None, "unknown tool dropped")
+
+    dropped = bind_tool_call(
+        "cast",
+        {"skill": "tornado", "dx": 1, "dy": 0},
+        1,
+        "c1",
+        facing,
+        allowed_skills=["fireball", "iron_claw"],
+    )
+    check(dropped is None, "unlearned skill should drop")
+    kept = bind_tool_call(
+        "cast",
+        {"skill": "iron_claw", "dx": 1, "dy": 0},
+        1,
+        "c1",
+        facing,
+        allowed_skills=["fireball", "iron_claw"],
+        default_skill="fireball",
+    )
+    check(kept and kept["skill"] == "iron_claw", kept)
+    owl_default = bind_tool_call("cast", {"dx": 1, "dy": 0}, 1, "c1", facing, default_skill="eagle_strike")
+    check(owl_default["skill"] == "eagle_strike", owl_default)
+    sized = bind_tool_call(
+        "cast",
+        {"dx": 1, "dy": 0, "speed": 1200, "damage": 40, "radius": 24, "windup": 0.4},
+        1,
+        "c1",
+        facing,
+    )
+    check(sized["proj"] == {"speed": 1200, "damage": 40, "radius": 24, "windup": 0.4}, sized["proj"])
     print("ok bind_tool_call")
 
 
@@ -111,6 +223,10 @@ async def test_ws_handshake_and_turn():
         check(bus.hello_ok_payload is not None, "hello_ok")
         check(bus.hello_ok_payload.get("actor") == "c1", bus.hello_ok_payload)
         check(bus.hello_ok_payload.get("protocol") == 1, "protocol")
+        check(bus.hello_ok_payload.get("persona") == "fox", bus.hello_ok_payload)
+        check("fox" in (bus.hello_ok_payload.get("personas") or []), bus.hello_ok_payload)
+        hellos = [m for m in bus.sent if m.get("type") == "hello"]
+        check(hellos and hellos[0]["payload"].get("persona") == "fox", hellos)
         state = await wait_state(bus)
         check(state["arena"]["w"] == 1280, state)
 
@@ -157,6 +273,7 @@ async def test_stdio_handshake():
     try:
         await bus.start()
         check(bus.hello_ok_payload.get("actor") == "c1", bus.hello_ok_payload)
+        check(bus.hello_ok_payload.get("persona") == "fox", bus.hello_ok_payload)
         await wait_state(bus)
         mid = await bus.send_action(bind_tool_call("cast", {"dx": 1, "dy": 0}, 7, "c1", [1, 0]))
         await asyncio.sleep(0.2)
@@ -165,6 +282,14 @@ async def test_stdio_handshake():
         check(acks[0]["payload"]["ok"] is True, acks[0])
         check(acks[0]["payload"]["epoch"] == 7, acks[0])
         check(acks[0]["payload"]["verb"] == "cast", acks[0])
+        bad = await bus.send_action(
+            bind_tool_call("cast", {"skill": "tornado", "dx": 1, "dy": 0}, 8, "c1", [1, 0])
+        )
+        await asyncio.sleep(0.2)
+        nacks = [m for m in bus.take_inbox() if m.get("type") == "ack" and m.get("id") == bad]
+        check(len(nacks) == 1, f"nacks {nacks}")
+        check(nacks[0]["payload"]["ok"] is False, nacks[0])
+        check(nacks[0]["payload"].get("code") == "not_learned", nacks[0])
         print("ok stdio handshake + cast ack")
     finally:
         await bus.close()
@@ -288,6 +413,7 @@ async def test_stale_epoch_drops_send():
 
 async def main():
     test_tools_json()
+    test_persona_library()
     test_bind()
     test_compact_world()
     await test_ws_handshake_and_turn()

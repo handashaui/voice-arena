@@ -12,7 +12,7 @@ from pathlib import Path
 
 from bus import ROOT, Bus, bind_tool_call, log
 from llm import FakeLlm, Llm
-from script import Script, compact_world
+from script import DEFAULT_PERSONA, Script, compact_world, persona_ids, tools_for_persona
 
 PREROLL_FRAMES = 30
 _FLUSH_CHARS = "。！？!?；;\n"
@@ -62,6 +62,18 @@ def parse_args(argv=None):
     p.add_argument("--text", default=None, help="inject one spoken command, skip mic/VAD/ASR")
     p.add_argument("--no-tts", action="store_true")
     p.add_argument("--fake-llm", action="store_true")
+    try:
+        choices = persona_ids()
+    except (OSError, json.JSONDecodeError, TypeError):
+        choices = ["fox", "owl", "weasel"]
+    if not choices:
+        choices = ["fox"]
+    p.add_argument(
+        "--persona",
+        default=DEFAULT_PERSONA,
+        choices=choices,
+        help="persona id from contracts/personas.json (default fox)",
+    )
     return p.parse_args(argv)
 
 
@@ -78,7 +90,17 @@ def godot_cmd(godot: str | None) -> list[str]:
     return [str(ROOT / "tools" / "run_game.sh"), "--bus=stdio"]
 
 
-async def play_turn(bus: Bus, stream, my_epoch: int, epoch_get, play_pcm, use_tts: bool, log_fn):
+async def play_turn(
+    bus: Bus,
+    stream,
+    my_epoch: int,
+    epoch_get,
+    play_pcm,
+    use_tts: bool,
+    log_fn,
+    default_skill: str = "fireball",
+    allowed_skills=None,
+):
     """One LLM turn: content -> speech (+ TTS), tool_calls -> action. Epoch-gated."""
     session = None
     started = None
@@ -126,6 +148,8 @@ async def play_turn(bus: Bus, stream, my_epoch: int, epoch_get, play_pcm, use_tt
                         my_epoch,
                         bus.actor,
                         bus.actor_facing(),
+                        default_skill=default_skill,
+                        allowed_skills=allowed_skills,
                     )
                     if payload:
                         await bus.send_action(payload)
@@ -185,7 +209,7 @@ async def run(args):
     stub_proc = None
     if args.bus == "stdio":
         spawn = stub_cmd() if args.stub else godot_cmd(args.godot)
-        bus = Bus("stdio", spawn=spawn, actor=args.actor)
+        bus = Bus("stdio", spawn=spawn, actor=args.actor, persona=args.persona)
     else:
         if args.stub:
             stub_proc = await asyncio.create_subprocess_exec(
@@ -198,10 +222,10 @@ async def run(args):
                 str(args.port),
             )
             await asyncio.sleep(0.15)
-        bus = Bus("ws", url=url, actor=args.actor)
+        bus = Bus("ws", url=url, actor=args.actor, persona=args.persona)
 
-    script = Script()
-    llm = FakeLlm() if args.fake_llm else Llm()
+    script = Script(args.persona)
+    llm = FakeLlm() if args.fake_llm else Llm(tools=tools_for_persona(args.persona))
     epoch = 0
     t0 = time.monotonic()
     mic = None
@@ -221,7 +245,15 @@ async def run(args):
         if mic is not None:
             play_pcm = mic.send
         text = await play_turn(
-            bus, stream, my_epoch, epoch_get, play_pcm, use_tts=not args.no_tts, log_fn=log_fn
+            bus,
+            stream,
+            my_epoch,
+            epoch_get,
+            play_pcm,
+            use_tts=not args.no_tts,
+            log_fn=log_fn,
+            default_skill=script.default_skill,
+            allowed_skills=script.skill_ids,
         )
         if text:
             script.me_said(text)
