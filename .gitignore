@@ -5,3 +5,4 @@ runtime/.venv/
 *.pyc
 *.pyo
 .DS_Store
+game/.godot/

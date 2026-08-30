@@ -10,8 +10,11 @@ This file is the human-readable wire spec.
 The three files must stay mutually consistent.
 New skills are rows in `skills.json`, never new message types or verbs.
 
+Feel numbers (move bands, jump cap, fireball speed, charge/rest) live in `docs/params.md`.
+When a documented default in this file disagrees with `docs/params.md` on a combat value, patch this file.
+
 Transcribed from the va-arch-1 scout report.
-One catalog inconsistency is resolved below under projectile descriptors: fireball `knockback` is `80` (catalog row), while the omitted-field default for any skill is `0`.
+One catalog rule stays: fireball `knockback` is the catalog row (`160` in v1), while the omitted-field default for any skill is `0`.
 
 ## Transports
 
@@ -201,7 +204,7 @@ Game → controller, 20 Hz, full snapshot.
         "owner": "c1",
         "team": 0,
         "pos": [340.0, 360.0],
-        "vel": [400.0, 0.0],
+        "vel": [640.0, 0.0],
         "facing": [1.0, 0.0],
         "hp": 1.0,
         "hp_max": 1.0,
@@ -344,8 +347,9 @@ Game normalizes `(dx,dy)` and keeps moving until `stop`, a new `move`, `rest`, `
 {"verb": "move", "epoch": 3, "dx": 1.0, "dy": 0.0}
 ```
 
-Optional `speed` (px/s) overrides the creature default (`400`).
-Clamped to `[0, 800]`.
+Optional `speed` (px/s) overrides the creature default (`320`, fox / v1).
+Clamped to `[0, 480]`.
+Bands and why: `docs/params.md`.
 
 A new `move` replaces the previous move intent (latest-command-wins).
 `move` cancels `charging` and `resting`.
@@ -382,7 +386,7 @@ Illegal while `dead` or `stunned`.
 `rest` cancels `moving` and `charging` (charge meter dumped).
 While `resting`, `move` and `cast` are rejected with `busy`.
 A new `rest {on:false}` or `charge` or (after rest ends) `move` is the way out.
-Regen rates are game-side (suggested: +15 hp/s, +20 mp/s).
+Regen rates are game-side (+15 hp/s, +20 mp/s; `docs/params.md`).
 Not on the wire.
 
 ### Verb: `cast` (spawn a skill / projectile)
@@ -395,7 +399,7 @@ Not on the wire.
   "origin": "self",
   "aim": {"dx": 1.0, "dy": 0.0},
   "proj": {
-    "speed": 400,
+    "speed": 640,
     "damage": 20,
     "lifetime": 2.0,
     "radius": 12,
@@ -409,7 +413,7 @@ Not on the wire.
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `skill` | string | yes | Catalog id. Unknown id → ack `unknown_skill` |
-| `origin` | `"self"` or `[x,y]` | no | Default `"self"` = actor center + 24 px along facing |
+| `origin` | `"self"` or `[x,y]` | no | Default `"self"` = actor center + 32 px along facing |
 | `aim` | object | yes | Exactly one of: `dx,dy` direction; `x,y` target point; `entity` id to aim at now (not homing unless `proj.homing`) |
 | `proj` | object | no | Overrides merged onto the catalog row |
 
@@ -425,7 +429,7 @@ Charge interaction (game-side, not on the wire): if `actor.charge > 0` at cast, 
 
 | Field | Type | Omitted default | fireball (`skills.json`) | Meaning |
 | --- | --- | --- | --- | --- |
-| `speed` | number px/s | 400 | 400 | Travel speed |
+| `speed` | number px/s | 640 | 640 | Travel speed. Fireball is 2× fox move (320), half-arena in ~1 s |
 | `damage` | number | 20 | 20 | HP subtracted on hit |
 | `lifetime` | number s | 2.0 | 2.0 | Despawn after this |
 | `radius` | number px | 12 | 12 | Hit circle |
@@ -433,13 +437,13 @@ Charge interaction (game-side, not on the wire): if `actor.charge > 0` at cast, 
 | `hp_cost` | number | 0 | 0 | Same for hp |
 | `pierce` | int | 0 | 0 | Extra hits after the first. 0 = die on first hit |
 | `homing` | bool | false | false | If true and `aim.entity` set, steer toward that id each tick |
-| `knockback` | number | 0 | 80 | px/s impulse on hit |
+| `knockback` | number | 0 | 160 | px/s impulse on hit |
 | `friendly_fire` | bool | false | false | If false, ignore same `team` |
 | `cooldown` | number s | (none) | 0.6 | Catalog only. Remaining time is `cd[skill]` on the creature |
+| `windup` | number s | (none) | 0.15 | Catalog only. Seconds in `casting` before the creature returns to idle/moving |
 
-Resolution vs the scout report: the report's generic default table listed fireball `knockback` as `0`, while the catalog JSON listed `80`.
 The catalog row wins for fireball.
-The omitted-field default remains `0` for skills that do not set it.
+The omitted-field default for `knockback` remains `0` for skills that do not set it.
 
 Adding a skill: append a key to `contracts/skills.json`.
 No new message type.
@@ -447,6 +451,7 @@ The LLM tool description lists known `skill` ids.
 The game rejects unknown ids rather than inventing behavior.
 
 v1 ships one skill, `fireball`.
+Placeholder rows for persona skills (`iron_claw`, `eagle_strike`, `tornado`, `flurry`, `dash_cut`) live in `docs/params.md` until that catalog lands.
 
 ## LLM tools (`contracts/tools.json`)
 

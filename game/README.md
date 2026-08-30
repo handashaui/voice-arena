@@ -42,5 +42,6 @@ The driver completes hello, reads a 20 Hz `state`, sends `move` / `stop` / `char
 
 1280x720 arena, top-left origin, +y down, pixels.
 `c1` fire-fox at (200, 360), `e1` ice-wolf at (980, 360).
+Feel numbers (move 320 px/s, fireball 640 px/s, jump cap 120 px): `docs/params.md`.
 Concept-art placeholders come from `docs/design/concept-art/keyed/` (magenta fringe keyed in `chroma_key.gdshader`).
 Production pixel textures are a later pass.

@@ -3,10 +3,10 @@ extends Node2D
 const ARENA_W := 1280.0
 const ARENA_H := 720.0
 const ARENA := {"w": 1280, "h": 720, "origin": "top_left", "y_down": true, "unit": "px"}
-const ORIGIN_OFFSET := 24.0
+const ORIGIN_OFFSET := 32.0
 const VERBS := ["move", "stop", "charge", "rest", "cast"]
 const PROJ_DEFAULTS := {
-	"speed": 400.0,
+	"speed": 640.0,
 	"damage": 20.0,
 	"lifetime": 2.0,
 	"radius": 12.0,
@@ -108,9 +108,10 @@ func _load_skills() -> void:
 		printerr("va-bus: could not load skills.json at %s, using fireball fallback" % path)
 		skills = {
 			"fireball": {
-				"speed": 400, "damage": 20, "lifetime": 2.0, "radius": 12,
+				"speed": 640, "damage": 20, "lifetime": 2.0, "radius": 12,
 				"mp_cost": 10, "hp_cost": 0, "pierce": 0, "homing": false,
-				"knockback": 80, "friendly_fire": false, "cooldown": 0.6,
+				"knockback": 160, "friendly_fire": false, "cooldown": 0.6,
+				"windup": 0.15,
 			}
 		}
 
@@ -273,7 +274,7 @@ func _verb_move(c: Creature, p: Dictionary, epoch: int) -> Dictionary:
 	if p.has("speed"):
 		if not _is_num(p["speed"]) or not is_finite(float(p["speed"])):
 			return _ack(false, "move", epoch, c.eid, "bad_args", "speed not finite")
-		speed = clampf(float(p["speed"]), 0.0, 800.0)
+		speed = clampf(float(p["speed"]), Creature.MOVE_SPEED_MIN, Creature.MOVE_SPEED_MAX)
 	if has_pt:
 		if not p.has("x") or not p.has("y") or not _is_num(p["x"]) or not _is_num(p["y"]):
 			return _ack(false, "move", epoch, c.eid, "bad_args", "x and y required")
@@ -342,7 +343,10 @@ func _verb_cast(c: Creature, p: Dictionary, epoch: int) -> Dictionary:
 	var cd_secs := float(skills[skill].get("cooldown", 0.0)) if typeof(skills[skill]) == TYPE_DICTIONARY else 0.0
 	c.set_cooldown(skill, cd_secs)
 	c.facing = dir
-	c.begin_cast()
+	var windup := Creature.CAST_SECS
+	if typeof(skills[skill]) == TYPE_DICTIONARY and skills[skill].has("windup"):
+		windup = float(skills[skill]["windup"])
+	c.begin_cast(windup)
 	_spawn_projectile(skill, c, origin, dir, desc, home_id)
 	return _ack(true, "cast", epoch, c.eid, "", "")
 
@@ -359,12 +363,12 @@ func _merge_proj(catalog, override) -> Dictionary:
 	var desc := PROJ_DEFAULTS.duplicate(true)
 	if typeof(catalog) == TYPE_DICTIONARY:
 		for k in catalog.keys():
-			if k == "cooldown":
+			if k in ["cooldown", "windup", "name", "kind"]:
 				continue
 			desc[k] = catalog[k]
 	if typeof(override) == TYPE_DICTIONARY:
 		for k in override.keys():
-			if k == "cooldown":
+			if k in ["cooldown", "windup", "name", "kind"]:
 				continue
 			desc[k] = override[k]
 	return desc
