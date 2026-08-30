@@ -1,0 +1,380 @@
+class_name Creature
+extends CharacterBody2D
+
+const LAYER_CREATURE := 1
+const LAYER_WALL := 4
+const BODY_PX := 56.0
+const ARRIVE_PX := 10.0
+const CHARGE_PER_SEC := 1.0
+const REST_HP_PER_SEC := 15.0
+const REST_MP_PER_SEC := 20.0
+const CAST_SECS := 0.15
+const STUN_SECS := 0.30
+const CHARGE_IDLE_DECAY_SECS := 2.0
+const DEFAULT_SPEED := 400.0
+const SPEECH_SECS := 2.5
+
+var eid := ""
+var team := 0
+var hp := 100.0
+var hp_max := 100.0
+var mp := 50.0
+var mp_max := 50.0
+var facing := Vector2.RIGHT
+var cstate := "idle"
+var charge := 0.0
+var cd := {}
+var move_speed := DEFAULT_SPEED
+var native_faces_right := true
+
+var _move_point := false
+var _move_dir := false
+var _target := Vector2.ZERO
+var _dir := Vector2.RIGHT
+var _cast_left := 0.0
+var _stun_left := 0.0
+var _charge_idle := 0.0
+var _knockback := Vector2.ZERO
+var _speech_left := 0.0
+var _arena := Vector2(1280.0, 720.0)
+var _radius := 20.0
+var _textures := {}
+
+var _sprite: Sprite2D
+var _hp_fill: ColorRect
+var _mp_fill: ColorRect
+var _bubble: Label
+var _chroma: ShaderMaterial
+
+
+func setup(p_id: String, p_team: int, p_pos: Vector2, p_facing: Vector2, p_tex: Dictionary, p_faces_right: bool, p_arena: Vector2, chroma: ShaderMaterial) -> void:
+	eid = p_id
+	team = p_team
+	position = p_pos
+	facing = p_facing.normalized() if p_facing.length() > 0.0 else Vector2.RIGHT
+	_textures = p_tex
+	native_faces_right = p_faces_right
+	_arena = p_arena
+	_chroma = chroma
+	motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
+	collision_layer = LAYER_CREATURE
+	collision_mask = LAYER_WALL
+	add_to_group("creature")
+
+
+func _ready() -> void:
+	_sprite = Sprite2D.new()
+	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	if _chroma:
+		_sprite.material = _chroma
+	add_child(_sprite)
+	_apply_texture("idle")
+
+	var cs := CollisionShape2D.new()
+	var circle := CircleShape2D.new()
+	circle.radius = _radius
+	cs.shape = circle
+	add_child(cs)
+
+	var bars := Node2D.new()
+	bars.position = Vector2(-20.0, -36.0)
+	add_child(bars)
+	var hp_bg := ColorRect.new()
+	hp_bg.size = Vector2(40.0, 5.0)
+	hp_bg.color = Color(0.12, 0.12, 0.12, 0.85)
+	bars.add_child(hp_bg)
+	_hp_fill = ColorRect.new()
+	_hp_fill.size = Vector2(40.0, 5.0)
+	_hp_fill.color = Color(0.85, 0.25, 0.22)
+	bars.add_child(_hp_fill)
+	var mp_bg := ColorRect.new()
+	mp_bg.position = Vector2(0.0, 6.0)
+	mp_bg.size = Vector2(40.0, 4.0)
+	mp_bg.color = Color(0.12, 0.12, 0.12, 0.85)
+	bars.add_child(mp_bg)
+	_mp_fill = ColorRect.new()
+	_mp_fill.position = Vector2(0.0, 6.0)
+	_mp_fill.size = Vector2(40.0, 4.0)
+	_mp_fill.color = Color(0.25, 0.55, 0.95)
+	bars.add_child(_mp_fill)
+
+	var nam := Label.new()
+	nam.text = eid
+	nam.position = Vector2(-20.0, 22.0)
+	nam.add_theme_font_size_override("font_size", 12)
+	nam.add_theme_color_override("font_color", Color(0.92, 0.92, 0.92))
+	nam.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	nam.add_theme_constant_override("outline_size", 4)
+	add_child(nam)
+
+	_bubble = Label.new()
+	_bubble.visible = false
+	_bubble.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_bubble.position = Vector2(-70.0, -62.0)
+	_bubble.size = Vector2(140.0, 22.0)
+	_bubble.add_theme_font_size_override("font_size", 14)
+	_bubble.add_theme_color_override("font_color", Color(1, 1, 1))
+	_bubble.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.12))
+	_bubble.add_theme_constant_override("outline_size", 6)
+	add_child(_bubble)
+
+
+func _physics_process(delta: float) -> void:
+	_tick_cd(delta)
+	_tick_speech(delta)
+	match cstate:
+		"dead":
+			velocity = Vector2.ZERO
+		"stunned":
+			velocity = _knockback
+			move_and_slide()
+			_knockback = _knockback.move_toward(Vector2.ZERO, 400.0 * delta)
+			_stun_left -= delta
+			if _stun_left <= 0.0:
+				cstate = "idle"
+				velocity = Vector2.ZERO
+		"charging":
+			velocity = Vector2.ZERO
+			charge = minf(1.0, charge + CHARGE_PER_SEC * delta)
+			_charge_idle = 0.0
+		"resting":
+			velocity = Vector2.ZERO
+			hp = minf(hp_max, hp + REST_HP_PER_SEC * delta)
+			mp = minf(mp_max, mp + REST_MP_PER_SEC * delta)
+		"casting":
+			_do_move()
+			_cast_left -= delta
+			if _cast_left <= 0.0:
+				cstate = "moving" if _has_move() else "idle"
+		"moving":
+			_do_move()
+		_:
+			velocity = Vector2.ZERO
+			_charge_idle += delta
+			if _charge_idle >= CHARGE_IDLE_DECAY_SECS:
+				charge = 0.0
+	_clamp_arena()
+	_refresh_visuals()
+
+
+func _do_move() -> void:
+	if not _has_move() or cstate == "charging" or cstate == "resting" or cstate == "dead" or cstate == "stunned":
+		velocity = Vector2.ZERO
+		return
+	if _move_point:
+		var to_t := _target - position
+		if to_t.length() <= ARRIVE_PX:
+			velocity = Vector2.ZERO
+			_clear_move()
+			if cstate == "moving":
+				cstate = "idle"
+			return
+		facing = to_t.normalized()
+		velocity = facing * move_speed
+	elif _move_dir:
+		facing = _dir
+		velocity = _dir * move_speed
+	move_and_slide()
+	if _move_dir and (is_on_wall() or _against_edge()):
+		_stop_now()
+	if velocity.length() > 1.0:
+		facing = velocity.normalized()
+
+
+func _against_edge() -> bool:
+	var m := _radius + 16.0
+	return position.x <= m + 0.5 or position.x >= _arena.x - m - 0.5 or position.y <= m + 0.5 or position.y >= _arena.y - m - 0.5
+
+
+func _clamp_arena() -> void:
+	var m := _radius + 16.0
+	position.x = clampf(position.x, m, _arena.x - m)
+	position.y = clampf(position.y, m, _arena.y - m)
+
+
+func _tick_cd(delta: float) -> void:
+	var keys := cd.keys()
+	for k in keys:
+		cd[k] = maxf(0.0, float(cd[k]) - delta)
+		if float(cd[k]) <= 0.0:
+			cd.erase(k)
+
+
+func _tick_speech(delta: float) -> void:
+	if _speech_left <= 0.0:
+		return
+	_speech_left -= delta
+	if _speech_left <= 0.0:
+		_bubble.visible = false
+
+
+func _has_move() -> bool:
+	return _move_point or _move_dir
+
+
+func _clear_move() -> void:
+	_move_point = false
+	_move_dir = false
+	velocity = Vector2.ZERO
+
+
+func _stop_now() -> void:
+	_clear_move()
+	if cstate == "moving":
+		cstate = "idle"
+
+
+func apply_move_point(pt: Vector2, speed: float) -> void:
+	move_speed = speed
+	_target = _clamp_point(pt)
+	_move_point = true
+	_move_dir = false
+	if cstate != "casting" and cstate != "stunned" and cstate != "dead":
+		cstate = "moving"
+
+
+func apply_move_dir(d: Vector2, speed: float) -> void:
+	move_speed = speed
+	_dir = d.normalized()
+	facing = _dir
+	_move_dir = true
+	_move_point = false
+	if cstate != "casting" and cstate != "stunned" and cstate != "dead":
+		cstate = "moving"
+
+
+func apply_stop() -> void:
+	_clear_move()
+	if cstate == "moving":
+		cstate = "idle"
+
+
+func apply_charge(on: bool) -> void:
+	_clear_move()
+	if on:
+		cstate = "charging"
+		_charge_idle = 0.0
+	else:
+		cstate = "idle"
+		_charge_idle = 0.0
+
+
+func apply_rest(on: bool) -> void:
+	_clear_move()
+	if on:
+		charge = 0.0
+		cstate = "resting"
+	else:
+		cstate = "idle"
+
+
+func begin_cast() -> void:
+	_cast_left = CAST_SECS
+	cstate = "casting"
+
+
+func consume_charge() -> float:
+	var c := charge
+	charge = 0.0
+	_charge_idle = 0.0
+	return c
+
+
+func set_cooldown(skill: String, secs: float) -> void:
+	if secs > 0.0:
+		cd[skill] = secs
+
+
+func take_hit(dmg: float, kb: Vector2) -> void:
+	if cstate == "dead":
+		return
+	hp = maxf(0.0, hp - dmg)
+	if hp <= 0.0:
+		_die()
+		return
+	_knockback = kb
+	_stun_left = STUN_SECS
+	_clear_move()
+	cstate = "stunned"
+
+
+func say(text: String) -> void:
+	_bubble.text = text
+	_bubble.visible = true
+	_speech_left = SPEECH_SECS
+
+
+func wire_state() -> String:
+	return cstate
+
+
+func export_entity() -> Dictionary:
+	var cd_out := {}
+	for k in cd.keys():
+		cd_out[str(k)] = float(cd[k])
+	return {
+		"id": eid,
+		"type": "creature",
+		"team": team,
+		"pos": [position.x, position.y],
+		"vel": [velocity.x, velocity.y],
+		"facing": [facing.x, facing.y],
+		"hp": hp,
+		"hp_max": hp_max,
+		"mp": mp,
+		"mp_max": mp_max,
+		"state": cstate,
+		"charge": charge,
+		"cd": cd_out,
+	}
+
+
+func _die() -> void:
+	hp = 0.0
+	cstate = "dead"
+	_clear_move()
+	charge = 0.0
+
+
+func _clamp_point(pt: Vector2) -> Vector2:
+	var m := _radius + 16.0
+	return Vector2(clampf(pt.x, m, _arena.x - m), clampf(pt.y, m, _arena.y - m))
+
+
+func _apply_texture(key: String) -> void:
+	if _sprite == null:
+		return
+	var tex: Texture2D = _textures.get(key, _textures.get("idle", null))
+	if tex == null:
+		return
+	_sprite.texture = tex
+	var h := float(tex.get_height())
+	if h > 0.0:
+		var s := BODY_PX / h
+		_sprite.scale = Vector2(s, s)
+
+
+func _refresh_visuals() -> void:
+	var key := "idle"
+	match cstate:
+		"charging":
+			key = "charging"
+		"casting":
+			key = "casting"
+		"dead":
+			key = "dead"
+	_apply_texture(key)
+	_sprite.flip_h = (facing.x < 0.0) == native_faces_right
+	var hp_ratio := 0.0 if hp_max <= 0.0 else clampf(hp / hp_max, 0.0, 1.0)
+	var mp_ratio := 0.0 if mp_max <= 0.0 else clampf(mp / mp_max, 0.0, 1.0)
+	if _hp_fill:
+		_hp_fill.size.x = 40.0 * hp_ratio
+	if _mp_fill:
+		_mp_fill.size.x = 40.0 * mp_ratio
+	modulate = Color(1, 1, 1, 1)
+	if cstate == "stunned":
+		modulate = Color(1.0, 0.7, 0.7)
+	elif cstate == "resting":
+		modulate = Color(0.8, 0.9, 1.0)
+	elif cstate == "dead":
+		modulate = Color(0.6, 0.6, 0.65, 0.9)

@@ -1,0 +1,46 @@
+# game/
+
+Godot 4.7.2-stable (standard GDScript build, not .NET) world for va-bus v1.
+
+The game is the server side of `contracts/protocol.md`.
+It loads `contracts/skills.json` at runtime.
+It does not talk to `runtime/`.
+
+## Run
+
+Pin: Godot **4.7.2-stable**.
+Set `GODOT` to the binary, or put it on `PATH`, or install at `~/.local/opt/godot-4.7.2/Godot.app`.
+
+Windowed websocket (default, `ws://127.0.0.1:9080`):
+
+```
+tools/run_game.sh
+```
+
+Headless stdio (NDJSON on stdout, logs on stderr):
+
+```
+tools/run_game.sh --headless --bus=stdio
+```
+
+Headless websocket:
+
+```
+tools/run_game.sh --headless --bus=ws --port=9080
+```
+
+## Drive the bus without the voice lane
+
+```
+python3 tools/bus_drive.py stdio
+python3 tools/bus_drive.py ws --spawn
+```
+
+The driver completes hello, reads a 20 Hz `state`, sends `move` / `stop` / `charge` / `rest` / `cast`, fires a fireball, and sends a speech line.
+
+## Scene
+
+1280x720 arena, top-left origin, +y down, pixels.
+`c1` fire-fox at (200, 360), `e1` ice-wolf at (980, 360).
+Concept-art placeholders come from `docs/design/concept-art/keyed/` (magenta fringe keyed in `chroma_key.gdshader`).
+Production pixel textures are a later pass.

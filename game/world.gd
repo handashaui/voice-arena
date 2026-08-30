@@ -1,0 +1,466 @@
+extends Node2D
+
+const ARENA_W := 1280.0
+const ARENA_H := 720.0
+const ARENA := {"w": 1280, "h": 720, "origin": "top_left", "y_down": true, "unit": "px"}
+const ORIGIN_OFFSET := 24.0
+const VERBS := ["move", "stop", "charge", "rest", "cast"]
+const PROJ_DEFAULTS := {
+	"speed": 400.0,
+	"damage": 20.0,
+	"lifetime": 2.0,
+	"radius": 12.0,
+	"mp_cost": 10.0,
+	"hp_cost": 0.0,
+	"pierce": 0,
+	"homing": false,
+	"knockback": 0.0,
+	"friendly_fire": false,
+}
+
+var skills := {}
+var creatures := {}
+var walls := []
+var bus: Node
+var _proj_seq := 0
+var _chroma: ShaderMaterial
+var _tex_hero := {}
+var _tex_enemy := {}
+var _tex_fireball: Texture2D
+var _hud: Label
+var _last_dt := 1.0 / 60.0
+
+
+func _ready() -> void:
+	Engine.time_scale = 1.0
+	get_tree().paused = false
+	_build_arena()
+	_load_skills()
+	_load_art()
+	_spawn_creatures()
+	bus = $Bus
+	bus.start(self)
+	_build_hud()
+
+
+func _physics_process(delta: float) -> void:
+	_last_dt = delta
+	Engine.time_scale = 1.0
+	if get_tree().paused:
+		get_tree().paused = false
+	if bus:
+		bus.service_physics()
+
+
+func _build_arena() -> void:
+	var bg := ColorRect.new()
+	bg.color = Color(0.07, 0.09, 0.14, 1)
+	bg.size = Vector2(ARENA_W, ARENA_H)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bg.z_index = -10
+	add_child(bg)
+	var floor := ColorRect.new()
+	floor.color = Color(0.11, 0.14, 0.20, 1)
+	floor.position = Vector2(16, 16)
+	floor.size = Vector2(ARENA_W - 32.0, ARENA_H - 32.0)
+	floor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	floor.z_index = -9
+	add_child(floor)
+	walls = [
+		{"id": "wall-n", "pos": Vector2(640, 8), "size": Vector2(1280, 16), "facing": Vector2(0, 1)},
+		{"id": "wall-s", "pos": Vector2(640, 712), "size": Vector2(1280, 16), "facing": Vector2(0, -1)},
+		{"id": "wall-w", "pos": Vector2(8, 360), "size": Vector2(16, 720), "facing": Vector2(1, 0)},
+		{"id": "wall-e", "pos": Vector2(1272, 360), "size": Vector2(16, 720), "facing": Vector2(-1, 0)},
+	]
+	for w in walls:
+		_make_wall(w)
+
+
+func _make_wall(w: Dictionary) -> void:
+	var body := StaticBody2D.new()
+	body.position = w["pos"]
+	body.collision_layer = 4
+	body.collision_mask = 0
+	body.add_to_group("wall")
+	body.set_meta("eid", w["id"])
+	var cs := CollisionShape2D.new()
+	var rect := RectangleShape2D.new()
+	rect.size = w["size"]
+	cs.shape = rect
+	body.add_child(cs)
+	var vis := ColorRect.new()
+	vis.color = Color(0.18, 0.22, 0.30, 1)
+	vis.size = w["size"]
+	vis.position = -w["size"] * 0.5
+	vis.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	body.add_child(vis)
+	add_child(body)
+
+
+func _load_skills() -> void:
+	var game_dir := ProjectSettings.globalize_path("res://").rstrip("/")
+	var path := game_dir.get_base_dir().path_join("contracts").path_join("skills.json")
+	var txt := FileAccess.get_file_as_string(path)
+	var parsed = JSON.parse_string(txt) if not txt.is_empty() else null
+	if typeof(parsed) == TYPE_DICTIONARY:
+		skills = parsed
+	else:
+		printerr("va-bus: could not load skills.json at %s, using fireball fallback" % path)
+		skills = {
+			"fireball": {
+				"speed": 400, "damage": 20, "lifetime": 2.0, "radius": 12,
+				"mp_cost": 10, "hp_cost": 0, "pierce": 0, "homing": false,
+				"knockback": 80, "friendly_fire": false, "cooldown": 0.6,
+			}
+		}
+
+
+func _repo_art_dir() -> String:
+	var game_dir := ProjectSettings.globalize_path("res://").rstrip("/")
+	return game_dir.get_base_dir().path_join("docs/design/concept-art/keyed")
+
+
+func _load_art() -> void:
+	var sh := load("res://chroma_key.gdshader")
+	_chroma = ShaderMaterial.new()
+	if sh:
+		_chroma.shader = sh
+	var d := _repo_art_dir()
+	_tex_hero = {
+		"idle": _load_tex(d.path_join("pixel-idle.png"), Color(0.95, 0.55, 0.22)),
+		"charging": _load_tex(d.path_join("pixel-charge.png"), Color(1.0, 0.45, 0.15)),
+		"casting": _load_tex(d.path_join("pixel-cast.png"), Color(1.0, 0.6, 0.2)),
+		"dead": _load_tex(d.path_join("pixel-down.png"), Color(0.5, 0.35, 0.25)),
+	}
+	var enemy := _load_tex(d.path_join("pixel-enemy.png"), Color(0.45, 0.62, 0.78))
+	_tex_enemy = {"idle": enemy, "charging": enemy, "casting": enemy, "dead": enemy}
+	_tex_fireball = _load_tex(d.path_join("pixel-fireball.png"), Color(1.0, 0.45, 0.12))
+
+
+func _load_tex(path: String, fallback: Color) -> Texture2D:
+	if FileAccess.file_exists(path):
+		var img := Image.new()
+		if img.load(path) == OK:
+			return ImageTexture.create_from_image(img)
+	printerr("va-bus: placeholder texture for %s" % path)
+	return _blob(fallback, 48)
+
+
+func _blob(color: Color, size: int) -> Texture2D:
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	var r := size * 0.5
+	var c := Vector2(r, r)
+	for y in size:
+		for x in size:
+			if Vector2(x + 0.5, y + 0.5).distance_to(c) <= r - 1.0:
+				img.set_pixel(x, y, color)
+	return ImageTexture.create_from_image(img)
+
+
+func _spawn_creatures() -> void:
+	var c1 := Creature.new()
+	c1.setup("c1", 0, Vector2(200, 360), Vector2.RIGHT, _tex_hero, true, Vector2(ARENA_W, ARENA_H), _chroma)
+	add_child(c1)
+	creatures["c1"] = c1
+	var e1 := Creature.new()
+	e1.setup("e1", 1, Vector2(980, 360), Vector2.LEFT, _tex_enemy, false, Vector2(ARENA_W, ARENA_H), _chroma)
+	add_child(e1)
+	creatures["e1"] = e1
+
+
+func _build_hud() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	_hud = Label.new()
+	_hud.position = Vector2(16, 8)
+	_hud.add_theme_font_size_override("font_size", 14)
+	_hud.add_theme_color_override("font_color", Color(0.75, 0.82, 0.9))
+	_hud.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	_hud.add_theme_constant_override("outline_size", 4)
+	layer.add_child(_hud)
+	_hud.text = "va-bus v1"
+
+
+func set_hud(text: String) -> void:
+	if _hud:
+		_hud.text = text
+
+
+func arena_info() -> Dictionary:
+	return ARENA.duplicate()
+
+
+func has_creature(id: String) -> bool:
+	return creatures.has(id)
+
+
+func first_unbound(bound: Array) -> String:
+	for id in ["c1", "e1"]:
+		if not (id in bound):
+			return id
+	return ""
+
+
+func entity_pos(id: String):
+	if creatures.has(id):
+		return creatures[id].position
+	for w in walls:
+		if w["id"] == id:
+			return w["pos"]
+	for p in $Projectiles.get_children():
+		if p is Projectile and p.eid == id:
+			return p.position
+	return null
+
+
+func apply_speech(payload: Dictionary) -> void:
+	if typeof(payload) != TYPE_DICTIONARY:
+		return
+	var actor := str(payload.get("actor", ""))
+	if not creatures.has(actor):
+		return
+	creatures[actor].say(str(payload.get("text", "")))
+
+
+func apply_action(payload: Dictionary, bound_actor: String) -> Dictionary:
+	if bound_actor == "":
+		return _ack(false, str(payload.get("verb", "")), _as_int(payload.get("epoch", 0)), bound_actor, "not_bound", "action before hello_ok")
+	if typeof(payload) != TYPE_DICTIONARY:
+		return _ack(false, "", 0, bound_actor, "bad_args", "payload must be object")
+	if not payload.has("verb"):
+		return _ack(false, "", _as_int(payload.get("epoch", 0)), bound_actor, "unknown_verb", "verb required")
+	if not payload.has("epoch") or not _is_num(payload["epoch"]):
+		return _ack(false, str(payload["verb"]), 0, bound_actor, "bad_args", "epoch required")
+	var verb := str(payload["verb"])
+	var epoch := _as_int(payload["epoch"])
+	var actor_id := str(payload["actor"]) if payload.has("actor") else bound_actor
+	if actor_id == "":
+		actor_id = bound_actor
+	if not VERBS.has(verb):
+		return _ack(false, verb, epoch, actor_id, "unknown_verb", "verb not in the five")
+	if not creatures.has(actor_id):
+		return _ack(false, verb, epoch, actor_id, "unknown_entity", "actor not in world")
+	var c: Creature = creatures[actor_id]
+	if c.cstate == "dead" and verb != "":
+		return _ack(false, verb, epoch, actor_id, "dead", "actor is dead")
+	if c.cstate == "stunned":
+		return _ack(false, verb, epoch, actor_id, "busy", "actor is stunned")
+	match verb:
+		"move":
+			return _verb_move(c, payload, epoch)
+		"stop":
+			c.apply_stop()
+			return _ack(true, verb, epoch, c.eid, "", "")
+		"charge":
+			return _verb_charge(c, payload, epoch)
+		"rest":
+			return _verb_rest(c, payload, epoch)
+		"cast":
+			return _verb_cast(c, payload, epoch)
+	return _ack(false, verb, epoch, actor_id, "unknown_verb", "verb not in the five")
+
+
+func _verb_move(c: Creature, p: Dictionary, epoch: int) -> Dictionary:
+	if c.cstate == "resting":
+		return _ack(false, "move", epoch, c.eid, "busy", "actor is resting")
+	var has_pt := p.has("x") or p.has("y")
+	var has_dir := p.has("dx") or p.has("dy")
+	if has_pt and has_dir:
+		return _ack(false, "move", epoch, c.eid, "bad_args", "point and direction both present")
+	if not has_pt and not has_dir:
+		return _ack(false, "move", epoch, c.eid, "bad_args", "need x,y or dx,dy")
+	var speed := Creature.DEFAULT_SPEED
+	if p.has("speed"):
+		if not _is_num(p["speed"]) or not is_finite(float(p["speed"])):
+			return _ack(false, "move", epoch, c.eid, "bad_args", "speed not finite")
+		speed = clampf(float(p["speed"]), 0.0, 800.0)
+	if has_pt:
+		if not p.has("x") or not p.has("y") or not _is_num(p["x"]) or not _is_num(p["y"]):
+			return _ack(false, "move", epoch, c.eid, "bad_args", "x and y required")
+		if not is_finite(float(p["x"])) or not is_finite(float(p["y"])):
+			return _ack(false, "move", epoch, c.eid, "bad_args", "non-finite number")
+		c.apply_move_point(Vector2(float(p["x"]), float(p["y"])), speed)
+		return _ack(true, "move", epoch, c.eid, "", "")
+	if not p.has("dx") or not p.has("dy") or not _is_num(p["dx"]) or not _is_num(p["dy"]):
+		return _ack(false, "move", epoch, c.eid, "bad_args", "dx and dy required")
+	if not is_finite(float(p["dx"])) or not is_finite(float(p["dy"])):
+		return _ack(false, "move", epoch, c.eid, "bad_args", "non-finite number")
+	var d := Vector2(float(p["dx"]), float(p["dy"]))
+	if d.length() <= 0.0001:
+		return _ack(false, "move", epoch, c.eid, "bad_args", "direction (0,0) is invalid")
+	c.apply_move_dir(d, speed)
+	return _ack(true, "move", epoch, c.eid, "", "")
+
+
+func _verb_charge(c: Creature, p: Dictionary, epoch: int) -> Dictionary:
+	if not p.has("on") or typeof(p["on"]) != TYPE_BOOL:
+		return _ack(false, "charge", epoch, c.eid, "bad_args", "on bool required")
+	c.apply_charge(bool(p["on"]))
+	return _ack(true, "charge", epoch, c.eid, "", "")
+
+
+func _verb_rest(c: Creature, p: Dictionary, epoch: int) -> Dictionary:
+	if not p.has("on") or typeof(p["on"]) != TYPE_BOOL:
+		return _ack(false, "rest", epoch, c.eid, "bad_args", "on bool required")
+	c.apply_rest(bool(p["on"]))
+	return _ack(true, "rest", epoch, c.eid, "", "")
+
+
+func _verb_cast(c: Creature, p: Dictionary, epoch: int) -> Dictionary:
+	if c.cstate == "resting":
+		return _ack(false, "cast", epoch, c.eid, "busy", "actor is resting")
+	if not p.has("skill"):
+		return _ack(false, "cast", epoch, c.eid, "bad_args", "skill required")
+	var skill := str(p["skill"])
+	if not skills.has(skill):
+		return _ack(false, "cast", epoch, c.eid, "unknown_skill", "unknown skill %s" % skill)
+	var desc := _merge_proj(skills[skill], p.get("proj", {}))
+	if float(c.cd.get(skill, 0.0)) > 0.0:
+		return _ack(false, "cast", epoch, c.eid, "on_cooldown", "cd %s %s" % [skill, c.cd[skill]])
+	var mp_cost := float(desc.get("mp_cost", 10))
+	var hp_cost := float(desc.get("hp_cost", 0))
+	if c.mp < mp_cost:
+		return _ack(false, "cast", epoch, c.eid, "insufficient_mp", "mp %s < %s" % [c.mp, mp_cost])
+	if c.hp < hp_cost:
+		return _ack(false, "cast", epoch, c.eid, "insufficient_hp", "hp %s < %s" % [c.hp, hp_cost])
+	var origin_res := _resolve_origin(c, p)
+	if not origin_res["ok"]:
+		return _ack(false, "cast", epoch, c.eid, origin_res["code"], origin_res["msg"])
+	var origin: Vector2 = origin_res["value"]
+	if origin.x < 0.0 or origin.y < 0.0 or origin.x > ARENA_W or origin.y > ARENA_H:
+		return _ack(false, "cast", epoch, c.eid, "out_of_bounds", "origin outside arena")
+	var aim_res := _resolve_aim(c, p, origin)
+	if not aim_res["ok"]:
+		return _ack(false, "cast", epoch, c.eid, aim_res["code"], aim_res["msg"])
+	var dir: Vector2 = aim_res["dir"]
+	var home_id := str(aim_res.get("entity", ""))
+	var ch := c.consume_charge()
+	if ch > 0.0:
+		desc["damage"] = float(desc["damage"]) * (1.0 + ch)
+	c.mp = maxf(0.0, c.mp - mp_cost)
+	c.hp = maxf(0.0, c.hp - hp_cost)
+	var cd_secs := float(skills[skill].get("cooldown", 0.0)) if typeof(skills[skill]) == TYPE_DICTIONARY else 0.0
+	c.set_cooldown(skill, cd_secs)
+	c.facing = dir
+	c.begin_cast()
+	_spawn_projectile(skill, c, origin, dir, desc, home_id)
+	return _ack(true, "cast", epoch, c.eid, "", "")
+
+
+func _spawn_projectile(skill: String, c: Creature, origin: Vector2, dir: Vector2, desc: Dictionary, home_id: String) -> void:
+	_proj_seq += 1
+	var p := Projectile.new()
+	var tex: Texture2D = _tex_fireball
+	p.setup(self, "p-%d" % _proj_seq, skill, c.eid, c.team, origin, dir, desc, tex, _chroma, home_id)
+	$Projectiles.add_child(p)
+
+
+func _merge_proj(catalog, override) -> Dictionary:
+	var desc := PROJ_DEFAULTS.duplicate(true)
+	if typeof(catalog) == TYPE_DICTIONARY:
+		for k in catalog.keys():
+			if k == "cooldown":
+				continue
+			desc[k] = catalog[k]
+	if typeof(override) == TYPE_DICTIONARY:
+		for k in override.keys():
+			if k == "cooldown":
+				continue
+			desc[k] = override[k]
+	return desc
+
+
+func _resolve_origin(c: Creature, p: Dictionary) -> Dictionary:
+	if not p.has("origin") or str(p["origin"]) == "self":
+		var face := c.facing if c.facing.length() > 0.001 else Vector2.RIGHT
+		return {"ok": true, "value": c.position + face.normalized() * ORIGIN_OFFSET}
+	var o = p["origin"]
+	if o is Array and o.size() >= 2 and _is_num(o[0]) and _is_num(o[1]):
+		if not is_finite(float(o[0])) or not is_finite(float(o[1])):
+			return {"ok": false, "code": "bad_args", "msg": "origin not finite"}
+		return {"ok": true, "value": Vector2(float(o[0]), float(o[1]))}
+	return {"ok": false, "code": "bad_args", "msg": "origin must be self or [x,y]"}
+
+
+func _resolve_aim(c: Creature, p: Dictionary, origin: Vector2) -> Dictionary:
+	if not p.has("aim") or typeof(p["aim"]) != TYPE_DICTIONARY:
+		return {"ok": false, "code": "bad_args", "msg": "aim required"}
+	var aim: Dictionary = p["aim"]
+	var has_ent := aim.has("entity") and str(aim["entity"]) != ""
+	var has_dir := aim.has("dx") or aim.has("dy")
+	var has_pt := aim.has("x") or aim.has("y")
+	var n := int(has_ent) + int(has_dir) + int(has_pt)
+	if n != 1:
+		return {"ok": false, "code": "bad_args", "msg": "aim needs exactly one of dx,dy / x,y / entity"}
+	if has_ent:
+		var eid := str(aim["entity"])
+		var pos = entity_pos(eid)
+		if pos == null:
+			return {"ok": false, "code": "unknown_entity", "msg": "aim.entity not in world"}
+		var d: Vector2 = (pos as Vector2) - origin
+		if d.length() <= 0.0001:
+			d = c.facing if c.facing.length() > 0.001 else Vector2.RIGHT
+		return {"ok": true, "dir": d.normalized(), "entity": eid}
+	if has_dir:
+		if not aim.has("dx") or not aim.has("dy") or not _is_num(aim["dx"]) or not _is_num(aim["dy"]):
+			return {"ok": false, "code": "bad_args", "msg": "aim dx,dy required"}
+		if not is_finite(float(aim["dx"])) or not is_finite(float(aim["dy"])):
+			return {"ok": false, "code": "bad_args", "msg": "non-finite number"}
+		var d2 := Vector2(float(aim["dx"]), float(aim["dy"]))
+		if d2.length() <= 0.0001:
+			return {"ok": false, "code": "bad_args", "msg": "direction (0,0) is invalid"}
+		return {"ok": true, "dir": d2.normalized(), "entity": ""}
+	if not aim.has("x") or not aim.has("y") or not _is_num(aim["x"]) or not _is_num(aim["y"]):
+		return {"ok": false, "code": "bad_args", "msg": "aim x,y required"}
+	if not is_finite(float(aim["x"])) or not is_finite(float(aim["y"])):
+		return {"ok": false, "code": "bad_args", "msg": "non-finite number"}
+	var pt := Vector2(float(aim["x"]), float(aim["y"]))
+	var d3 := pt - origin
+	if d3.length() <= 0.0001:
+		d3 = c.facing if c.facing.length() > 0.001 else Vector2.RIGHT
+	return {"ok": true, "dir": d3.normalized(), "entity": ""}
+
+
+func export_state() -> Dictionary:
+	var entities: Array = []
+	for id in ["c1", "e1"]:
+		if creatures.has(id):
+			entities.append(creatures[id].export_entity())
+	for node in $Projectiles.get_children():
+		if node is Projectile:
+			entities.append(node.export_entity())
+	for w in walls:
+		entities.append({
+			"id": w["id"],
+			"type": "obstacle",
+			"pos": [w["pos"].x, w["pos"].y],
+			"vel": [0.0, 0.0],
+			"facing": [w["facing"].x, w["facing"].y],
+			"hp": 0.0,
+			"hp_max": 0.0,
+			"mp": 0.0,
+			"mp_max": 0.0,
+			"state": "idle",
+			"size": [w["size"].x, w["size"].y],
+		})
+	return {"dt": _last_dt, "arena": ARENA.duplicate(), "entities": entities}
+
+
+func _ack(ok: bool, verb: String, epoch: int, actor: String, code: String, msg: String) -> Dictionary:
+	var d := {"ok": ok, "verb": verb, "epoch": epoch, "actor": actor}
+	if not ok:
+		d["code"] = code
+		d["msg"] = msg
+	return d
+
+
+func _is_num(v) -> bool:
+	return v is int or v is float
+
+
+func _as_int(v) -> int:
+	if v is int:
+		return v
+	if v is float:
+		return int(v)
+	return 0

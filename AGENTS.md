@@ -22,6 +22,13 @@ A leftover `HTTP_PROXY` makes LiteLLM/ASR/TTS `ConnectTimeout`; `loop.py` adds `
 VAD/ASR/LLM/TTS are ported from UserSimulator. LLM must parse `delta.tool_calls[].function.name` / `.arguments`.
 Contract tests: `python tools/test_controller.py`.
 
+## Game (Godot)
+
+Pin **Godot 4.7.2-stable** (standard GDScript build, not .NET).
+Project lives in `game/`. Launch with `tools/run_game.sh` (`--bus=stdio` or `--bus=ws`).
+Hand-drive the bus without the voice lane: `python3 tools/bus_drive.py stdio` or `python3 tools/bus_drive.py ws --spawn`.
+The game reads `contracts/skills.json` from the repo root at runtime.
+
 ## Maintaining this file
 
 Keep this file for knowledge useful to almost every future agent session in this project.
