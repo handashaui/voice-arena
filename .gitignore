@@ -6,3 +6,4 @@ runtime/.venv/
 *.pyo
 .DS_Store
 game/.godot/
+data/battles/*.jsonl

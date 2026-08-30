@@ -25,6 +25,14 @@ from script import (
     persona_ids,
     tools_for_persona,
 )
+from trainer import (
+    LOG_FIELDS,
+    BattleLog,
+    load_trainer_prompt,
+    one_tick,
+    parse_args as parse_trainer_args,
+    run as run_trainer,
+)
 
 
 def check(cond, msg):
@@ -210,6 +218,9 @@ def test_compact_world():
     check("hp=80/100" in text and "mp=35/50" in text, text)
     check("enemy id=e1" in text, text)
     check("1280x720" in text, text)
+    as_e1 = compact_world(state, "e1")
+    check("YOU id=e1" in as_e1, as_e1)
+    check("enemy id=c1" in as_e1, as_e1)
     check(compact_world(None, "c1") == "尚无世界快照", "empty state")
     print("ok compact_world")
 
@@ -423,16 +434,123 @@ async def test_stale_epoch_drops_send():
         await stub.wait()
 
 
+def test_trainer_args():
+    args = parse_trainer_args([])
+    check(args.actor == "e1", args.actor)
+    check(args.bus == "ws", args.bus)
+    args = parse_trainer_args(["--actor", "e1", "--once", "--fake-llm"])
+    check(args.actor == "e1" and args.once and args.fake_llm, args)
+    prompt = load_trainer_prompt("e1", "fox")
+    check("e1" in prompt, prompt)
+    check("KO" in prompt or "打到 0" in prompt, prompt)
+    check("move" in prompt and "cast" in prompt, prompt)
+    check("fireball" in prompt, prompt)
+    print("ok trainer args + prompt")
+
+
+async def test_trainer_e1_tick_jsonl():
+    port = free_port()
+    stub = await asyncio.create_subprocess_exec(
+        sys.executable,
+        str(ROOT / "tools" / "stub_bus.py"),
+        "--ws",
+        "--port",
+        str(port),
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    bus = Bus("ws", url=f"ws://127.0.0.1:{port}", actor="e1", persona="fox")
+    try:
+        await bus.start()
+        check(bus.hello_ok_payload is not None, "hello_ok")
+        check(bus.hello_ok_payload.get("actor") == "e1", bus.hello_ok_payload)
+        hellos = [m for m in bus.sent if m.get("type") == "hello"]
+        check(hellos and hellos[0]["payload"].get("actor") == "e1", hellos)
+        state = await wait_state(bus)
+        ids = [e.get("id") for e in state.get("entities") or [] if e.get("type") == "creature"]
+        check("c1" in ids and "e1" in ids, ids)
+        check(ids.count("e1") == 1, ids)
+        world = compact_world(state, "e1")
+        check("YOU id=e1" in world, world)
+        with tempfile.TemporaryDirectory() as td:
+            blog = BattleLog(Path(td) / "battle.jsonl", "test-battle")
+            sent = await one_tick(
+                bus,
+                FakeLlm(),
+                blog,
+                epoch=1,
+                model="fake",
+                prompt=load_trainer_prompt("e1", "fox"),
+                default_skill="fireball",
+                allowed_skills=["fireball", "iron_claw"],
+            )
+            verbs = [p.get("verb") for p in sent]
+            check("move" in verbs or "cast" in verbs, f"verbs {verbs}")
+            check(all(p.get("actor") == "e1" for p in sent), sent)
+            check("speech" not in [m.get("type") for m in bus.sent], "trainer must stay silent")
+            lines = blog.path.read_text(encoding="utf-8").strip().splitlines()
+            check(len(lines) == 1, lines)
+            rec = json.loads(lines[0])
+            for key in LOG_FIELDS:
+                check(key in rec, f"missing {key} in {rec.keys()}")
+            check(rec["battle_id"] == "test-battle", rec["battle_id"])
+            check(rec["model"] == "fake", rec["model"])
+            check("YOU id=e1" in rec["messages_tail_or_prompt"], rec["messages_tail_or_prompt"])
+            names = [t.get("name") for t in rec["tool_calls"]]
+            check("move" in names or "cast" in names, names)
+            check("e1" in rec["hp_after"], rec["hp_after"])
+            check("api_key" not in rec and "authorization" not in rec, rec)
+        print("ok trainer e1 tick + jsonl")
+    finally:
+        await bus.close()
+        stub.kill()
+        await stub.wait()
+
+
+async def test_trainer_cli_once_stub():
+    port = free_port()
+    with tempfile.TemporaryDirectory() as td:
+        args = parse_trainer_args(
+            [
+                "--bus",
+                "ws",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(port),
+                "--actor",
+                "e1",
+                "--stub",
+                "--fake-llm",
+                "--once",
+                "--log-dir",
+                td,
+            ]
+        )
+        await run_trainer(args)
+        files = list(Path(td).glob("*.jsonl"))
+        check(len(files) == 1, files)
+        rec = json.loads(files[0].read_text(encoding="utf-8").splitlines()[0])
+        for key in LOG_FIELDS:
+            check(key in rec, key)
+        names = [t.get("name") for t in rec.get("tool_calls") or []]
+        check("move" in names or "cast" in names, names)
+        check(rec.get("actor") == "e1", rec)
+        print("ok trainer cli --once stub")
+
+
 async def main():
     test_tools_json()
     test_persona_library()
     test_bind()
     test_compact_world()
+    test_trainer_args()
     await test_ws_handshake_and_turn()
     await test_stdio_handshake()
     await test_ws_reconnect()
     await test_stdio_reconnect()
     await test_stale_epoch_drops_send()
+    await test_trainer_e1_tick_jsonl()
+    await test_trainer_cli_once_stub()
     print("all tests passed")
 
 

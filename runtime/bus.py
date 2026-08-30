@@ -82,6 +82,7 @@ class Bus:
         self.actor = actor
         self.persona = persona or "fox"
         self.latest_state: dict | None = None
+        self.latest_tick: int = 0
         self.hello_ok_payload: dict | None = None
         self._running = False
         self._seq = 0
@@ -331,6 +332,12 @@ class Bus:
             log(f"hello_ok actor={self.actor}")
         elif typ == "state":
             self.latest_state = payload
+            tick = msg.get("tick")
+            if tick is not None:
+                try:
+                    self.latest_tick = int(tick)
+                except (TypeError, ValueError):
+                    pass
         elif typ == "ack":
             self._pending.pop(msg.get("id"), None)
             if not payload.get("ok"):

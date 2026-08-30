@@ -32,6 +32,12 @@ A leftover `HTTP_PROXY` makes LiteLLM/ASR/TTS `ConnectTimeout`; `loop.py` adds `
 VAD/ASR/LLM/TTS are ported from UserSimulator. LLM must parse `delta.tool_calls[].function.name` / `.arguments`.
 Contract tests: `.venv/bin/python tools/test_controller.py`.
 
+Opponent trainer: `runtime/trainer.py` commands `e1` (no mic).
+Launch: `tools/run_opponent.sh` attaches to `ws://127.0.0.1:9080` and does not spawn Godot.
+Do not hello as `c1` from the trainer.
+Default model `dashscope/qwen3.7-flash` (thinking off); override `VA_OPPONENT_MODEL`.
+Prompt: `runtime/trainer_prompt.md`. Battle JSONL: `data/battles/*.jsonl`, schema `docs/battles.md`.
+
 ## Game (Godot)
 
 Pin **Godot 4.7.2-stable** (standard GDScript build, not .NET).

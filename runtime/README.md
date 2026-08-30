@@ -17,6 +17,18 @@ python tools/run.py --bus ws --persona owl
 `--text` injects one command and skips mic / VAD / ASR.
 `--persona fox|owl|weasel` selects kit + prompt (default `fox`).
 
+Opponent trainer (silent, commands `e1`, no mic):
+
+```
+python tools/run_opponent.py --bus ws
+python tools/run_opponent.py --bus ws --stub --fake-llm --once
+```
+
+`tools/run_opponent.sh` attaches to `ws://127.0.0.1:9080` as `e1` and does not spawn Godot.
+Default model: `dashscope/qwen3.7-flash` (`VA_OPPONENT_MODEL` to override).
+Prompt: `runtime/trainer_prompt.md`.
+Logs: `data/battles/*.jsonl`.
+
 Deps: `runtime/pyproject.toml` (same stack as UserSimulator, plus `sounddevice` for local mic).
 Gateway: `LITELLM_API_KEY`, or `ANTHROPIC_AUTH_TOKEN` from `~/.claude/settings.json`.
 Do not copy keys from other projects' `.env` files.

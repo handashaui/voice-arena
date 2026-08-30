@@ -99,3 +99,33 @@ Stub bus, no Godot, no mic:
 `--persona fox|owl|weasel` selects the kit and system prompt (default `fox`) and binds it on `hello`.
 Gateway key (live LLM/TTS only): `ANTHROPIC_AUTH_TOKEN` from `~/.claude/settings.json`, or `LITELLM_API_KEY`.
 Do not copy keys from other projects' `.env` files.
+
+## Opponent trainer
+
+The player controller binds `c1`.
+The AI trainer binds `e1` on the same websocket.
+There is no `tools/play.sh` on this base.
+Start a match with three processes.
+The trainer never spawns Godot.
+
+Windowed:
+
+```
+tools/run_game.sh
+.venv/bin/python tools/run.py --bus ws
+tools/run_opponent.sh
+```
+
+If 9080 is already the game, `tools/run_opponent.sh` attaches.
+It does not start a second Godot.
+
+Stub, no Godot, no gateway:
+
+```
+.venv/bin/python tools/run_opponent.py --bus ws --stub --fake-llm --once
+```
+
+Default opponent model is `dashscope/qwen3.7-flash` with thinking off.
+Override with `VA_OPPONENT_MODEL` or `--model`.
+Battle JSONL: `data/battles/*.jsonl` (gitignored).
+Schema: `docs/battles.md`.
