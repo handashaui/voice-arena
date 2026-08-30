@@ -67,30 +67,46 @@ func _physics_process(delta: float) -> void:
 
 
 func _build_arena() -> void:
-	var bg := ColorRect.new()
-	bg.color = Color(0.07, 0.09, 0.14, 1)
-	bg.size = Vector2(ARENA_W, ARENA_H)
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bg.z_index = -10
-	add_child(bg)
-	var floor := ColorRect.new()
-	floor.color = Color(0.11, 0.14, 0.20, 1)
-	floor.position = Vector2(16, 16)
-	floor.size = Vector2(ARENA_W - 32.0, ARENA_H - 32.0)
-	floor.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	floor.z_index = -9
-	add_child(floor)
+	var tex := _load_arena_map()
+	if tex != null:
+		var spr := Sprite2D.new()
+		spr.name = "ArenaMap"
+		spr.texture = tex
+		spr.centered = false
+		spr.position = Vector2.ZERO
+		spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		var sz := tex.get_size()
+		if sz.x > 0.0 and sz.y > 0.0:
+			spr.scale = Vector2(ARENA_W / sz.x, ARENA_H / sz.y)
+		spr.z_index = -10
+		add_child(spr)
+	else:
+		printerr("va-bus: no arena map texture, using ColorRect floor")
+		var bg := ColorRect.new()
+		bg.color = Color(0.07, 0.09, 0.14, 1)
+		bg.size = Vector2(ARENA_W, ARENA_H)
+		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bg.z_index = -10
+		add_child(bg)
+		var floor := ColorRect.new()
+		floor.color = Color(0.11, 0.14, 0.20, 1)
+		floor.position = Vector2(16, 16)
+		floor.size = Vector2(ARENA_W - 32.0, ARENA_H - 32.0)
+		floor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		floor.z_index = -9
+		add_child(floor)
 	walls = [
 		{"id": "wall-n", "pos": Vector2(640, 8), "size": Vector2(1280, 16), "facing": Vector2(0, 1)},
 		{"id": "wall-s", "pos": Vector2(640, 712), "size": Vector2(1280, 16), "facing": Vector2(0, -1)},
 		{"id": "wall-w", "pos": Vector2(8, 360), "size": Vector2(16, 720), "facing": Vector2(1, 0)},
 		{"id": "wall-e", "pos": Vector2(1272, 360), "size": Vector2(16, 720), "facing": Vector2(-1, 0)},
 	]
+	var draw_wall_vis := tex == null
 	for w in walls:
-		_make_wall(w)
+		_make_wall(w, draw_wall_vis)
 
 
-func _make_wall(w: Dictionary) -> void:
+func _make_wall(w: Dictionary, draw_vis: bool = true) -> void:
 	var body := StaticBody2D.new()
 	body.position = w["pos"]
 	body.collision_layer = 4
@@ -102,12 +118,13 @@ func _make_wall(w: Dictionary) -> void:
 	rect.size = w["size"]
 	cs.shape = rect
 	body.add_child(cs)
-	var vis := ColorRect.new()
-	vis.color = Color(0.18, 0.22, 0.30, 1)
-	vis.size = w["size"]
-	vis.position = -w["size"] * 0.5
-	vis.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	body.add_child(vis)
+	if draw_vis:
+		var vis := ColorRect.new()
+		vis.color = Color(0.18, 0.22, 0.30, 1)
+		vis.size = w["size"]
+		vis.position = -w["size"] * 0.5
+		vis.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		body.add_child(vis)
 	add_child(body)
 
 
@@ -155,6 +172,29 @@ func _load_personas() -> void:
 func _repo_art_dir() -> String:
 	var game_dir := ProjectSettings.globalize_path("res://").rstrip("/")
 	return game_dir.get_base_dir().path_join("docs/design/concept-art/keyed")
+
+
+func _load_arena_map() -> Texture2D:
+	# Empty floor first: pixel-battlefield.png is a composition mock that already
+	# paints the fox, wolf, and fireball. Live sprites spawn on top of this floor.
+	var d := _repo_art_dir()
+	var names := [
+		"pixel-arena.jpg",
+		"pixel-battlefield.png",
+		"pixel-battlefield.jpg",
+		"pixel-battlefield-small.jpg",
+	]
+	for name in names:
+		var path: String = d.path_join(name)
+		if not FileAccess.file_exists(path):
+			continue
+		var img := Image.new()
+		if img.load(path) != OK:
+			printerr("va-bus: failed to load arena map %s" % path)
+			continue
+		printerr("va-bus: arena map %s %dx%d" % [path, img.get_width(), img.get_height()])
+		return ImageTexture.create_from_image(img)
+	return null
 
 
 func _load_art() -> void:

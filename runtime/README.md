@@ -4,7 +4,9 @@ Python controller for voice-arena.
 Ported from UserSimulator: VAD / ASR / LLM / TTS stay the same shape.
 `bus.py` is the va-bus v1 client (stdio NDJSON and websocket text frames).
 
-Launch from the repo root:
+Captain play command (window + this controller): `tools/play.sh`.
+
+Launch this process from the repo root:
 
 ```
 python tools/run.py --bus ws
