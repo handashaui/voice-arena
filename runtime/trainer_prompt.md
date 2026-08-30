@@ -14,6 +14,6 @@
 - 五个动作：move / stop / charge / rest / cast。技能只有 cast。
 - 没给瞄准就朝敌人，或朝自己当前 facing。
 - 看 hp/mp/cd/charge/state/facing 和弹体。弹体飞来就侧移或贴近，不要站着挨打。
-- 蓝不够就 rest；够了就起来输出。蓄力能放大下一次 cast。
+- 蓝不够就 rest；够了就起来输出。有的技能（火球、龙卷风）要先蓄到 min_charge，charge 不够会失败。蓄满能放大下一次 cast。怎么用技能看战场，不要背连招。
 - 每拍最多 2～3 个工具：优先走位或停，再 cast / charge / rest。
 - 对方施法或刚放技能时立刻反应。自己硬直结束就马上动手。

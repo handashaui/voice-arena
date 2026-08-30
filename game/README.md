@@ -46,7 +46,7 @@ The driver completes hello, reads a 20 Hz `state`, sends `move` / `stop` / `char
 
 1280x720 arena, top-left origin, +y down, pixels.
 `c1` fire-fox at (200, 360), `e1` ice-wolf at (980, 360).
-Feel numbers (move 320 px/s, fireball 640 px/s, jump cap 120 px): `docs/params.md`.
+Feel numbers (move 200 px/s, fireball 400 px/s, jump cap 120 px): `docs/params.md`.
 Arena floor loads `docs/design/concept-art/keyed/pixel-arena.jpg` (fallbacks: `pixel-battlefield.png` / `.jpg`).
 Walk/idle cycles load as `pixel-fox-walk-00.png` / `pixel-wolf-walk-00.png` (see `docs/design/locomotion.md`).
 Locomotion presentation is `locomotion.gd` (shadow, gait bob, clip swap). Headless: `tools/test_locomotion.sh`.

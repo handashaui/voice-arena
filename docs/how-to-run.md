@@ -96,7 +96,7 @@ First open imports the `game/` project (writes gitignored `game/.godot/`).
 
 ## Hand-drive the bus
 
-Proves handshake, 20 Hz `state`, the five verbs, fireball / iron_claw / tornado, and speech without the voice lane:
+Proves handshake, 20 Hz `state`, the five verbs, spark / charged fireball / iron_claw / tornado, and speech without the voice lane:
 
 ```
 .venv/bin/python tools/bus_drive.py stdio

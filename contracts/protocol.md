@@ -16,7 +16,7 @@ Feel numbers (move bands, jump cap, fireball speed, charge/rest) live in `docs/p
 When a documented default in this file disagrees with `docs/params.md` on a combat value, patch this file.
 
 Transcribed from the va-arch-1 scout report.
-One catalog rule stays: fireball `knockback` is the catalog row (`160` in v1), while the omitted-field default for any skill is `0`.
+One catalog rule stays: fireball `knockback` is the catalog row (`120` in v1), while the omitted-field default for any skill is `0`.
 
 ## Transports
 
@@ -180,7 +180,7 @@ Game → controller, 20 Hz, full snapshot.
         "type": "creature",
         "team": 0,
         "pos": [200.0, 360.0],
-        "vel": [180.0, 0.0],
+        "vel": [200.0, 0.0],
         "facing": [1.0, 0.0],
         "hp": 80.0,
         "hp_max": 100.0,
@@ -218,15 +218,15 @@ Game → controller, 20 Hz, full snapshot.
         "owner": "c1",
         "team": 0,
         "pos": [340.0, 360.0],
-        "vel": [640.0, 0.0],
+        "vel": [400.0, 0.0],
         "facing": [1.0, 0.0],
         "hp": 1.0,
         "hp_max": 1.0,
         "mp": 0.0,
         "mp_max": 0.0,
         "state": "moving",
-        "radius": 12.0,
-        "damage": 20.0,
+        "radius": 14.0,
+        "damage": 16.0,
         "ttl": 1.15
       },
       {
@@ -274,7 +274,7 @@ Conventional ids: creatures `c1`, `e1`, …; projectiles `p-<n>` monotonic; obst
 | `moving` | 移动 | Has a move intent |
 | `charging` | 蓄力 | Charge meter filling |
 | `resting` | 休息 | Regen, locked out of move/cast |
-| `casting` | 施法 | Wind-up of a skill (short) |
+| `casting` | 施法 | Wind-up of a skill (readable telegraph) |
 | `stunned` | 硬直 | Hitstun. Controller actions queue-fail with `busy` |
 | `dead` | 倒下 | `hp <= 0`. Actions fail with `dead` |
 
@@ -364,8 +364,8 @@ Game normalizes `(dx,dy)` and keeps moving until `stop`, a new `move`, `rest`, `
 {"verb": "move", "epoch": 3, "dx": 1.0, "dy": 0.0}
 ```
 
-Optional `speed` (px/s) overrides the bound creature's persona `move_speed` (fox / v1 default `320`).
-Clamped to `[0, 480]`.
+Optional `speed` (px/s) overrides the bound creature's persona `move_speed` (fox / v1 default `200`).
+Clamped to `[0, 300]`.
 Bands and why: `docs/params.md`.
 
 A new `move` replaces the previous move intent (latest-command-wins).
@@ -404,6 +404,7 @@ Illegal while `dead` or `stunned`.
 While `resting`, `move` and `cast` are rejected with `busy`.
 A new `rest {on:false}` or `charge` or (after rest ends) `move` is the way out.
 Regen rates are game-side (+15 hp/s, +20 mp/s; `docs/params.md`).
+Heavy `cast` also needs catalog `min_charge`.
 Not on the wire.
 
 ### Verb: `cast` (spawn a skill / projectile)
@@ -416,14 +417,14 @@ Not on the wire.
   "origin": "self",
   "aim": {"dx": 1.0, "dy": 0.0},
   "proj": {
-    "speed": 640,
-    "damage": 20,
-    "lifetime": 2.0,
-    "radius": 12,
-    "mp_cost": 10,
+    "speed": 400,
+    "damage": 16,
+    "lifetime": 2.8,
+    "radius": 14,
+    "mp_cost": 12,
     "pierce": 0,
     "homing": false,
-    "windup": 0.15
+    "windup": 0.45
   }
 }
 ```
@@ -437,9 +438,15 @@ Not on the wire.
 
 Cast while `resting` or `stunned` or `dead` → `busy` / `dead`.
 Cast while `moving` is allowed (fireball from current pos).
-Cast while `charging` is allowed and consumes the charge.
+Cast while `charging` is allowed and consumes the charge if the gate passes.
 
-Charge interaction (game-side, not on the wire): if `actor.charge > 0` at cast, `damage *= (1 + charge)` and charge resets to 0.
+Charge gate (game-side, not a new verb): catalog `min_charge` (fireball and tornado are `0.5`).
+`cast` with `actor.charge` below that is rejected `insufficient_charge`.
+The meter is not consumed on reject.
+Numbers: `docs/params.md`.
+
+Charge bonus (game-side, not on the wire): if the gate passes and `actor.charge > 0`, `damage *= (1 + charge)` and charge resets to 0.
+Full meter is 2× damage.
 
 ## Projectile / skill descriptors
 
@@ -447,7 +454,7 @@ Each `skills.json` row has a `kind`. `cast` stays the only skill verb.
 
 | `kind` | Skills | Execution |
 | --- | --- | --- |
-| `projectile` | `fireball`, `tornado` | Traveling hit circle. Same path as v1 fireball. |
+| `projectile` | `fireball`, `spark`, `tornado`, `gust`, `dart` | Traveling hit circle. Same path as v1 fireball. Opposite-team shots of similar power fizzle both; see clash below. |
 | `melee` | `iron_claw`, `flurry` | Short-lived hitbox at the caster. No traveling bullet. `hits` > 1 pulses the same target. |
 | `dash` | `eagle_strike`, `dash_cut` | Timed velocity toward aim. `eagle_strike` lasts **3.0s**; a hit stops the dash and applies `up_speed` on **-y** (up; +y is down). A miss applies that same kick at t=3s. `dash_cut` is a short dash, then a melee hit. |
 
@@ -457,26 +464,35 @@ Each `skills.json` row has a `kind`. `cast` stays the only skill verb.
 | --- | --- | --- | --- | --- |
 | `kind` | string | `projectile` | `projectile` | `projectile` \| `melee` \| `dash` |
 | `name` | string | (id) | 火球术 | Chinese label. Catalog only. |
-| `speed` | number px/s | 640 | 640 | Travel or dash speed. Fireball is **2×** fox move (320), half-arena in ~1 s. |
-| `damage` | number | 20 | 20 | HP subtracted on hit (per melee pulse) |
-| `lifetime` | number s | 2.0 | 2.0 | Projectile / melee hitbox lifetime |
-| `radius` | number px | 12 | 12 | Hit circle |
-| `mp_cost` | number | 10 | 10 | Reject `insufficient_mp` if actor.mp < cost |
+| `speed` | number px/s | 400 | 400 | Travel or dash speed. Fireball is **2×** fox move (200). |
+| `damage` | number | 16 | 16 | HP subtracted on hit (per melee pulse) |
+| `lifetime` | number s | 2.8 | 2.8 | Projectile / melee hitbox lifetime |
+| `radius` | number px | 14 | 14 | Hit circle |
+| `mp_cost` | number | 12 | 12 | Reject `insufficient_mp` if actor.mp < cost |
 | `hp_cost` | number | 0 | 0 | Same for hp |
 | `pierce` | int | 0 | 0 | Extra projectile hits after the first. 0 = die on first hit |
 | `homing` | bool | false | false | If true and `aim.entity` set, steer toward that id each tick |
-| `knockback` | number | 0 | 160 | px/s impulse on hit |
+| `knockback` | number | 0 | 120 | px/s impulse on hit |
 | `friendly_fire` | bool | false | false | If false, ignore same `team` |
-| `cooldown` | number s | (none) | 0.6 | Catalog only. Remaining time is `cd[skill]` on the creature |
-| `windup` | number s | 0 | 0.15 | Casting state time before the skill releases. Voice may raise it with damage/size. |
+| `cooldown` | number s | (none) | 0.8 | Catalog only. Remaining time is `cd[skill]` on the creature |
+| `windup` | number s | 0 | 0.45 | Casting state time before the skill releases. Copied from the catalog; voice may raise it. |
+| `min_charge` | number 0..1 | 0 | 0.5 | Catalog only. `cast` rejected `insufficient_charge` if `actor.charge` is below this. |
 | `range` | number px | 0 | (n/a) | Melee reach. `dash_cut` uses it for the follow-up hit. |
 | `duration` | number s | 0 | (n/a) | Dash length. `eagle_strike` is 3.0. |
 | `hits` | int | 1 | (n/a) | Melee pulses (`flurry` is 3). |
 | `up_speed` | number px/s | 0 | (n/a) | `eagle_strike` upward kick (`-y`). Catalog 480 px/s; gravity hop, not a ceiling slam. |
 
-Numbers: `docs/params.md`. Catalog row wins for fireball (`speed` 640, `knockback` 160).
+Numbers: `docs/params.md`. Catalog row wins for fireball (`speed` 400, `knockback` 120, `min_charge` 0.5).
 The omitted-field default for `knockback` remains `0` for skills that do not set it.
-The omitted-field default for `speed` is 640.
+The omitted-field default for `speed` is 400.
+
+Projectile clash (game-side): two **traveling** projectiles on opposite teams whose hit circles overlap.
+`power = damage * radius`.
+If `max(power) / min(power) <= 1.5`, both fizzle (`state: dead`, then free).
+If not similar, the weaker fizzles and the stronger continues.
+Same-team shots do not clash.
+Melee hitboxes and dashes are not in this band.
+Tune the ratio in `docs/params.md` / `game/world.gd` `CLASH_RATIO`.
 
 Adding a skill: append a key to `contracts/skills.json` and, if a persona should know it, add that id to `personas.json`.
 No new message type.
@@ -484,7 +500,7 @@ The LLM tool description lists known `skill` ids.
 The game rejects unknown ids rather than inventing behavior.
 A persona may only `cast` ids in its `skills` list.
 
-v1 ships six skills: `fireball`, `iron_claw`, `eagle_strike`, `tornado`, `flurry`, `dash_cut`.
+v1 ships nine skills: `fireball`, `spark`, `iron_claw`, `eagle_strike`, `tornado`, `gust`, `flurry`, `dash_cut`, `dart`.
 Feel numbers live in `docs/params.md`.
 
 ## LLM tools (`contracts/tools.json`)
@@ -611,6 +627,7 @@ Reject:
 | `unknown_entity` | `aim.entity` or `actor` not in world |
 | `insufficient_mp` | mp < `mp_cost` |
 | `insufficient_hp` | hp < `hp_cost` |
+| `insufficient_charge` | `actor.charge` < catalog `min_charge` |
 | `busy` | resting/stunned and the verb is not a legal cancel |
 | `dead` | actor `hp <= 0` |
 | `on_cooldown` | `cd[skill] > 0` |

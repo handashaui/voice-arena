@@ -11,10 +11,10 @@ var kind := "fireball"
 var owner_id := ""
 var team := 0
 var facing := Vector2.RIGHT
-var radius := 12.0
-var damage := 20.0
-var ttl := 2.0
-var speed := 640.0
+var radius := 14.0
+var damage := 16.0
+var ttl := 2.8
+var speed := 400.0
 var pierce := 0
 var homing := false
 var knockback := 0.0
@@ -44,10 +44,10 @@ func setup(p_world: Node, p_id: String, p_kind: String, p_owner: String, p_team:
 	team = p_team
 	position = p_pos
 	facing = p_dir.normalized() if p_dir.length() > 0.0 else Vector2.RIGHT
-	speed = float(desc.get("speed", 640.0))
-	damage = float(desc.get("damage", 20.0))
-	ttl = float(desc.get("lifetime", 2.0))
-	radius = float(desc.get("radius", 12.0))
+	speed = float(desc.get("speed", 400.0))
+	damage = float(desc.get("damage", 16.0))
+	ttl = float(desc.get("lifetime", 2.8))
+	radius = float(desc.get("radius", 14.0))
 	pierce = int(desc.get("pierce", 0))
 	homing = bool(desc.get("homing", false))
 	knockback = float(desc.get("knockback", 0.0))
@@ -66,11 +66,13 @@ func setup(p_world: Node, p_id: String, p_kind: String, p_owner: String, p_team:
 		_pulse_every = ttl / float(hits) if hits > 0 and ttl > 0.0 else ttl
 		_next_pulse = 0.0
 	collision_layer = LAYER_PROJECTILE
-	collision_mask = LAYER_CREATURE if not travel else (LAYER_CREATURE | LAYER_WALL)
+	collision_mask = LAYER_CREATURE if not travel else (LAYER_CREATURE | LAYER_WALL | LAYER_PROJECTILE)
 	monitoring = true
-	monitorable = false
+	monitorable = travel
 	add_to_group("projectile")
 	body_entered.connect(_on_body_entered)
+	if travel:
+		area_entered.connect(_on_area_entered)
 
 
 func _ready() -> void:
@@ -168,7 +170,28 @@ func _on_body_entered(body: Node) -> void:
 	_try_hit(body)
 
 
+func _on_area_entered(area: Node) -> void:
+	if proj_state == "dead":
+		return
+	if not travel:
+		return
+	if not area.is_in_group("projectile"):
+		return
+	if _world and _world.has_method("resolve_projectile_clash"):
+		_world.resolve_projectile_clash(self, area)
+
+
+func clash_power() -> float:
+	return maxf(0.0, damage) * maxf(1.0, radius)
+
+
+func fizzle() -> void:
+	_die()
+
+
 func _die() -> void:
+	if proj_state == "dead":
+		return
 	proj_state = "dead"
 	queue_free()
 
