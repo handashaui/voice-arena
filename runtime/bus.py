@@ -13,7 +13,7 @@ PING_EVERY = 2.0
 PONG_MISS = 5.0
 ACK_TIMEOUT = 1.0
 WS_BACKOFF = (0.2, 0.5, 1.0, 2.0)
-VERBS = ("move", "stop", "charge", "rest", "cast")
+VERBS = ("move", "stop", "charge", "rest", "cast", "interact")
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -61,6 +61,13 @@ def bind_tool_call(
                 payload[k] = args[k]
     elif name in ("charge", "rest"):
         payload["on"] = args.get("on")
+    elif name == "interact":
+        target = args.get("target")
+        if not isinstance(target, str) or not target:
+            return None
+        payload["target"] = target
+        if "intent" in args and args["intent"] is not None:
+            payload["intent"] = args["intent"]
     return payload
 
 

@@ -15,6 +15,12 @@ TTS voices: `contracts/voices.json`.
 TTS uses `persona_default` in `contracts/voices.json`; unknown persona falls back to fox.
 v1 includes both transports: stdio (NDJSON, logs on stderr) and websocket (one JSON text frame per object).
 Do not invent new message types for new skills; add a row to `skills.json` and keep using `verb: "cast"`.
+Arena props ride `state.payload.objects[]` (`kind` in `water|trigger|hidden`), not `entities`.
+v1 1v1 snapshots emit `objects: []`.
+World cues the controller must not scrape from chat are `type: "world_event"` (`object_changed`, `creature_sense`, plus `event` tokens such as `boss_charges`).
+Object use is one `interact` tool/verb (`target` is an `objects[]` id, optional `intent` string).
+Do not add drink/smash/look/comfort as verbs.
+Additive wire is documented as **v1.1**; envelope `v` stays integer `1`.
 Playable characters are rows in `personas.json`.
 Windowed play boots poster (`docs/design/boot/hey-kitsu.jpg`) then C 环形 select (`game/boot_flow.gd`); 出战 binds that id as `hello.persona` onto `c1`. Fox display name is **Kitsu**. Headless / `--skip-boot` skips the overlay.
 v1 default is wait-for-orders: idle until the player commands; no autonomous move/cast or rambling self-talk.

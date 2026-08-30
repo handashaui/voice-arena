@@ -111,6 +111,7 @@ def default_state(actor: str, tick: int, persona: str = "fox", row: dict | None 
         "dt": 0.0166667,
         "arena": {"w": 1280, "h": 720, "origin": "top_left", "y_down": True, "unit": "px"},
         "entities": [c1, e1],
+        "objects": [],
     }
 
 
@@ -178,7 +179,7 @@ class StubSession:
                 raise _CrashOnce()
         elif typ == "action":
             verb = payload.get("verb")
-            ok = verb in ("move", "stop", "charge", "rest", "cast")
+            ok = verb in ("move", "stop", "charge", "rest", "cast", "interact")
             ack = {
                 "ok": ok,
                 "verb": verb,

@@ -19,7 +19,7 @@ _CHARGE_HINT = (
 _BATTLEFIELD = """战场：
 - 坐标原点左上，+x 向右，+y 向下，单位像素。arena 尺寸看快照，不要写死。
 - 每次指令前会附带当前世界快照。有行动时根据快照决定往哪走、往哪瞄准。
-- 五个动作：move / stop / charge / rest / cast。技能只有 cast。
+- 六个动作：move / stop / charge / rest / cast / interact。技能只有 cast。道具互动只有 interact（target 是 objects[] 的 id；intent 是 smash/drink/look/comfort 这类字符串，不要另开工具）。
 - 你现在会的技能：{skills}。不会的技能不要 cast。
 - 没给瞄准就朝敌人，或者朝自己当前 facing。
 - move 的 dx,dy 是短步（约 140px）就停。不要为了「往左」把 x 写成 0，也不要沿 dy=-1 一直走到北墙。
@@ -28,10 +28,10 @@ _BATTLEFIELD = """战场：
 - 以最新指令为准，被打断就丢弃旧动作。
 {hint}
 待命（v1 默认听令，不要自己开战）：
-- 没有玩家指令时保持 idle：不要自己 move，不要自己 cast，不要自己 charge/rest。
+- 没有玩家指令时保持 idle：不要自己 move，不要自己 cast，不要自己 charge/rest，不要自己 interact。
 - 玩家只是聊天、打招呼、夸你、没点名行动时：最多回一句很短的，不要动手，不要解说战场。
 - 不要长篇自言自语，不要旁白，不要括号动作，不要说「我调用了 cast」。
-- 只有最新一句里明确要走/停/蓄力/休息/放技能时才调用对应工具。说话给玩家听；行动必须走 function。
+- 只有最新一句里明确要走/停/蓄力/休息/放技能/碰道具时才调用对应工具。说话给玩家听；行动必须走 function。
 - 指令提到技能或「放技能」才 cast；提到「冲」「过去」「过来」「靠近」才 move。两个都提到就两个都调。没下令就等。
 """
 
@@ -91,7 +91,7 @@ def compose_system(row: dict, catalog: dict | None = None) -> str:
 
 
 def tools_for_persona(persona_id: str) -> list:
-    """Five verbs; `cast` advertises only this persona's skill ids."""
+    """Combat verbs plus `interact`; `cast` advertises only this persona's skill ids."""
     row = get_persona(persona_id)
     catalog = load_skills()
     ids = [str(s) for s in (row.get("skills") or [])]
@@ -188,6 +188,19 @@ def compact_world(state: dict | None, actor: str) -> str:
                 warn = incoming_warning(me_row, e)
                 if warn:
                     lines.append(warn)
+    for o in state.get("objects") or []:
+        if o.get("visible") is False:
+            continue
+        pos = o.get("pos") or [0, 0]
+        extra = ""
+        if o.get("state"):
+            extra += f" state={o.get('state')}"
+        if o.get("radius") is not None:
+            extra += f" radius={float(o.get('radius')):.0f}"
+        lines.append(
+            f"object id={o.get('id')} kind={o.get('kind')} "
+            f"pos=({float(pos[0]):.0f},{float(pos[1]):.0f}){extra}"
+        )
     return "\n".join(lines) if len(lines) > 1 else lines[0]
 
 

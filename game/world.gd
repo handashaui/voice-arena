@@ -898,7 +898,7 @@ func export_state() -> Dictionary:
 			"state": "idle",
 			"size": [w["size"].x, w["size"].y],
 		})
-	return {"dt": _last_dt, "arena": ARENA.duplicate(), "entities": entities}
+	return {"dt": _last_dt, "arena": ARENA.duplicate(), "entities": entities, "objects": []}
 
 
 func _ack(ok: bool, verb: String, epoch: int, actor: String, code: String, msg: String) -> Dictionary:

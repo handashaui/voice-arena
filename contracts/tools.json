@@ -80,5 +80,21 @@
         "additionalProperties": false
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "interact",
+      "description": "与场上 objects[] 的一件道具互动。target 是 object id，不是生物。intent 是简短意图字符串（smash / drink / look / comfort 等），不是新动词。一次只互动一个 id。没有该 id 时不要猜。不要为喝水、砸开、查看、安抚各开一个工具。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "target": {"type": "string", "description": "state.payload.objects[] 的 id"},
+          "intent": {"type": "string", "description": "可选意图，如 smash / drink / look / comfort。省略则由游戏按 object.kind 默认"}
+        },
+        "required": ["target"],
+        "additionalProperties": false
+      }
+    }
   }
 ]
