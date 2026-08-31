@@ -7,4 +7,6 @@ runtime/.venv/
 .DS_Store
 game/.godot/
 data/battles/*.jsonl
+data/combos.json
+data/combos.json.tmp
 docs/voices/.audition/

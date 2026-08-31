@@ -13,10 +13,11 @@ New skills are rows in `skills.json`, never new message types or verbs.
 New playable characters are rows in `personas.json`. The controller selects one with `--persona` and sends that id on `hello`.
 Object use is one `interact` tool/verb, never a family of `drink` / `smash` / `look` / `comfort`.
 Delayed orders are one controller-only tool: `plan_when`. Never a family of `wait` / `dodge` verbs.
+Player-owned combos are one controller-only tool: `combine`. Never a family of `fuse` / `learn` / `craft` verbs. The new skill is a catalog row; `cast` stays the only skill verb.
 
 Envelope `v` stays integer `1`.
 Receivers still reject any other `v`.
-The additive surface on that same integer is documented as **v1.1**: `state.payload.objects[]`, `type: "world_event"`, and `interact`.
+The additive surface on that same integer is documented as **v1.1**: `state.payload.objects[]`, `type: "world_event"`, `interact`, and controller-only `combine`.
 Unknown fields stay ignored, so a receiver that does not yet read these still accepts the rest of the envelope.
 Do not bump `v` for this surface.
 
@@ -817,14 +818,18 @@ Combat stays `move` / `stop` / `charge` / `rest` / `cast`.
 Object use is one more tool: `interact`.
 Delayed orders are one more **controller-only** tool: `plan_when`.
 It is not a wire verb. The game never sees `verb: "plan_when"`.
+Player-owned combos are one more **controller-only** tool: `combine`.
+It is not a wire verb. The game never sees `verb: "combine"`.
 Do not add `move_to` and `move_dir` as two tools.
 Do not add `fireball` as a tool.
 Do not add `drink` / `smash` / `look` / `comfort` as tools or verbs.
 Do not add `wait` / `dodge` / `wait_for` as tools or verbs.
+Do not add `fuse` / `learn` / `craft` as tools or verbs.
 
 The LLM tool argument names for combat and `interact` are a thin mapping onto the wire `action` payload.
 They are not a second protocol.
-`plan_when` is the exception: it arms one pending-plan slot on the player loop (`runtime/plan.py`) instead of sending an `action`.
+`plan_when` is one exception: it arms one pending-plan slot on the player loop (`runtime/plan.py`) instead of sending an `action`.
+`combine` is the other: it writes a player-owned catalog row (`data/combos.json`) and adds that id to the bound kit. A later `cast` of that id expands to the two source skills. The game still only sees `verb: "cast"` with catalog ids.
 
 Controller mapping from a tool_call to a wire `action`:
 
@@ -846,6 +851,13 @@ Controller mapping from a tool_call to a wire `action`:
     One slot. A new `plan_when` replaces it. A new player order (`reply()` / `--text` turn) clears it.
     A later `speech_start` epoch bump does not drop the slot; matching `world_event` still fires.
     If the event never arrives, the slot stays until one of those two replacements. There is no timer.
+12. LLM `combine` does **not** become a wire `action`.
+    `a` and `b` are two skill ids the bound persona already knows (Chinese names resolve to catalog ids).
+    Optional `name` is the player's label (「我的招」).
+    The controller writes one row to `data/combos.json` keyed `combo_<a>_<b>`, with `kind: "sequence"`, `steps: [a, b]`, plus a merged numeric descriptor.
+    That id joins the kit. A later `cast` of it expands to two `cast` actions of `a` then `b` (same aim / proj overrides).
+    Same pair replaces the row (new name overwrites). Unknown or unlearned ids are dropped.
+    Survives controller restart because the file is reloaded on boot.
 
 The runtime advertises only the bound persona's skill ids on the `cast` tool.
 Do not add one LLM tool per skill.
@@ -860,6 +872,7 @@ Idle/chat turns may be a rare short line, or silence. Do not ramble. Do not move
 Content deltas stream to TTS.
 Tool calls named `move` / `stop` / `charge` / `rest` / `cast` / `interact` become `action` messages.
 A `plan_when` tool call arms the pending-plan slot instead.
+A `combine` tool call writes a player-owned catalog row instead.
 
 ## Speech (`type: "speech"`)
 
@@ -1030,6 +1043,8 @@ A controller implementation is conformant if it:
 2. Maps the OpenAI tools onto `action` messages, with `cast` advertising only the bound persona's skill ids.
    v1.1 includes `interact` (`name` → `verb`, `target` / `intent` copied through).
    `plan_when` is controller-only: it arms the pending-plan slot and is never a wire `action`.
+   `combine` is controller-only: it persists a kit row to `data/combos.json` and is never a wire `action`.
+   `cast` of that new id expands to the two source `cast`s.
 3. Sends `speech` for LLM content on the same bus.
 4. Drops stale-epoch sends.
 5. Reads state without blocking the VAD/ASR loop.

@@ -146,5 +146,22 @@
         "additionalProperties": false
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "combine",
+      "description": "把两个已会的技能合成玩家自己的一招，并记住。口头「把火球和铁抓合成我的招」：a=fireball，b=iron_claw，name=我的招。a/b 必须是你会的目录 id（或其中文名）。合成后 kit 会多一个新 id，之后用 cast 那个 id，不要连放两次源技能来假装合成。不要自己编组合。不是新的战斗动词，游戏收不到 verb=combine。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "a": {"type": "string", "description": "第一个技能 id 或中文名，例如 fireball / 火球术"},
+          "b": {"type": "string", "description": "第二个技能 id 或中文名，例如 iron_claw / 铁抓"},
+          "name": {"type": "string", "description": "玩家给这招起的名字，例如 我的招。省略则用两个源技能名相加"}
+        },
+        "required": ["a", "b"],
+        "additionalProperties": false
+      }
+    }
   }
 ]
