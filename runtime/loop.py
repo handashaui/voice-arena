@@ -673,9 +673,11 @@ async def run(args):
                         preroll.clear()
                     elif event == "speech_end":
                         in_speech = False
-                        log_fn("speech_end")
+                        log_fn(f"speech_end silence_ms={vad.silence_ms:.0f}")
+                        t_asr = time.monotonic()
                         text = await asr.finish()
-                        log_fn(f"player: {text}")
+                        asr_ms = int((time.monotonic() - t_asr) * 1000)
+                        log_fn(f"player: {text} asr_ms={asr_ms}")
                         if text:
                             reply_task = asyncio.create_task(reply(epoch, text))
                             reply_task.add_done_callback(report_reply_error)

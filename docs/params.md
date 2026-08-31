@@ -86,7 +86,7 @@ A point on the wall (`x=0` / `y=0` / far edge) is also a burst, not a teleport t
 | charge range | 0..1 | Protocol. |
 | charge idle decay | 2.0 s after leaving `charging` | Dump unused charge so a leftover meter cannot surprise the next line. |
 | charge lock | no move, no rest; `cast` allowed if the gate passes, then consumes | Standing still is the cost. |
-| heavy `min_charge` | **0.5** | Fireball and tornado refuse `cast` below this (`insufficient_charge`). Half a spoken 蓄力. Spark / gust / dart / melee / dash stay at 0 so there is always a no-charge option. |
+| heavy `min_charge` | tornado **0.5**; fireball **0** | Tornado refuses `cast` below 0.5 (`insufficient_charge`). Spoken 火球术 always fires; charge is a damage bonus only. Spark / gust / dart / melee / dash stay at 0. |
 | charge bonus | `damage *= (1 + charge)` | After the gate. Full charge is 2×. Half charge on a 16 dmg fireball is 24, so a 100 HP fox takes several hits, not an instant KO. |
 | rest HP | +15 / s | 100 HP in 6.7 s. You are locked, so this is a retreat, not a shrug. |
 | rest MP | +20 / s | 50 MP in 2.5 s (~four default fireballs at 12 mp). |
@@ -117,7 +117,7 @@ Applied in `game/world.gd` `_tick_clashes` / `resolve_projectile_clash` and `gam
 
 | Skill | kind | windup | min_charge | speed | radius | damage | lifetime | cooldown | knockback | mp | Why |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `fireball` | projectile | **0.45 s** | **0.5** | **400** px/s | 14 | 16 | 2.8 s | 0.8 s | 120 | 12 | **2× fox move (200)**. Half-arena (640 px) in **1.6 s**. From x=200 a ball reaches x=900 in 1.75 s, inside the 2.8 s lifetime (max travel 1120 px). Charge=0 is rejected. Half charge → 24 dmg; full → 32 dmg. Several hits to KO a 100 HP fox. Windup is a readable telegraph after the 1 s voice beat. |
+| `fireball` | projectile | **0.45 s** | **0** | **400** px/s | 14 | 16 | 2.8 s | 0.8 s | 120 | 12 | **2× fox move (200)**. Half-arena (640 px) in **1.6 s**. From x=200 a ball reaches x=900 in 1.75 s, inside the 2.8 s lifetime (max travel 1120 px). Spoken 火球术 at charge=0 still fires. Charge is a damage bonus: half → 24 dmg; full → 32 dmg. Several hits to KO a 100 HP fox. Windup is a readable telegraph after the 1 s voice beat. |
 | `spark` | projectile | 0.22 s | 0 | 360 px/s | 8 | 8 | 2.0 s | 0.45 s | 40 | 4 | Fox no-charge poke. Clashes with dart (similar band). Does not clash with fireball (ratio 3.5); the fireball eats it. |
 
 Cast origin is `self` plus 32 px along facing (`ORIGIN_OFFSET`), just outside the 24 px body.
@@ -158,7 +158,7 @@ These are the numbers `tools/tune_check.py` proves against a real headless Godot
 
 1. Default `move` (no `speed` override) reports ~200 px/s, not 320/400/800/1280.
    A point-move at that speed crosses 1280 px in about **6.4 s**, slower than the old 4.0 s fox.
-2. A `fireball` `cast` with `charge=0` is rejected (`ok: false`, `insufficient_charge`).
+2. A `fireball` `cast` with `charge=0` is accepted and spawns a live projectile.
 3. After charge >= 0.5, a `fireball` spawned at x=200, aimed +x, reaches x≈900 with ttl left.
    700 px / 400 px/s = 1.75 s < 2.8 s lifetime.
 4. Two opposite-team fireballs that overlap both despawn (similar-power clash).
@@ -172,7 +172,7 @@ Measured (headless, this PR):
 - default move `vel=200.0` px/s, stage-cross **6.4 s** (was 4.0 s)
 - left burst from x=200 ends at x=77 (not clamped to 0)
 - hop peak y-delta=120.0 from spawn y=360 (min_y=240)
-- fireball `speed=400.0`, `min_charge=0.5`, reached x=909 with `ttl_left=1.08` s
+- fireball `speed=400.0`, `min_charge=0.0`, reached x=909 with `ttl_left=1.08` s
 - similar-power clash: both fireballs fizzled on overlap
 
 ## Magma cave / 岩龟 Boulder

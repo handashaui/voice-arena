@@ -14,7 +14,7 @@
     "friendly_fire": false,
     "cooldown": 0.8,
     "windup": 0.45,
-    "min_charge": 0.5
+    "min_charge": 0.0
   },
   "spark": {
     "name": "火花",

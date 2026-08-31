@@ -288,16 +288,10 @@ def run_script(bus) -> None:
     assert busy["payload"]["ok"] is False and busy["payload"].get("code") == "busy"
     a = act("rest", 4, {"on": False})
     assert a["payload"]["ok"] is True
-    denied_fb = act("cast", 5, {"skill": "fireball", "aim": {"dx": 1.0, "dy": 0.0}})
-    assert denied_fb["payload"]["ok"] is False
-    assert denied_fb["payload"].get("code") == "insufficient_charge", denied_fb
     spark = act("cast", 5, {"skill": "spark", "aim": {"dx": 1.0, "dy": 0.0}})
     assert spark["payload"]["ok"] is True
-    a = act("charge", 5, {"on": True})
-    assert a["payload"]["ok"] is True
-    time.sleep(0.85)
     a = act("cast", 5, {"skill": "fireball", "aim": {"dx": 1.0, "dy": 0.0}})
-    assert a["payload"]["ok"] is True
+    assert a["payload"]["ok"] is True, a
 
     proj = drain_until(
         bus,

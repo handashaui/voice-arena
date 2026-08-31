@@ -86,6 +86,7 @@ func _ready() -> void:
 	Engine.time_scale = 1.0
 	get_tree().paused = false
 	_windups = []
+	_lock_arena_viewport()
 	_build_arena()
 	_load_skills()
 	_load_personas()
@@ -116,6 +117,15 @@ func _physics_process(delta: float) -> void:
 	_tick_object_visuals()
 
 
+func _lock_arena_viewport() -> void:
+	var win := get_window()
+	if win == null:
+		return
+	win.content_scale_size = Vector2i(int(ARENA_W), int(ARENA_H))
+	win.content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
+	win.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
+
+
 func _build_arena() -> void:
 	var tex := _load_arena_map()
 	if tex != null:
@@ -133,31 +143,42 @@ func _build_arena() -> void:
 				spr.scale = Vector2.ONE
 			else:
 				spr.scale = Vector2(ARENA_W / sz.x, ARENA_H / sz.y)
-		spr.z_index = -10
+		# Behind creatures (z = pos.y) but not under the viewport clear color.
+		spr.z_index = -1
+		spr.z_as_relative = false
 		add_child(spr)
 		_arena_map = spr
 	else:
 		printerr("va-bus: no arena map texture, using ColorRect floor")
 		var bg := ColorRect.new()
-		bg.name = "ArenaMap"
+		bg.name = "ArenaFallbackBg"
 		bg.color = Color(0.07, 0.09, 0.14, 1)
 		bg.size = Vector2(ARENA_W, ARENA_H)
 		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		bg.z_index = -10
+		bg.z_index = -1
 		add_child(bg)
 		_arena_map = bg
 		var floor := ColorRect.new()
+		floor.name = "ArenaFallbackFloor"
 		floor.color = Color(0.11, 0.14, 0.20, 1)
 		floor.position = Vector2(16, 16)
 		floor.size = Vector2(ARENA_W - 32.0, ARENA_H - 32.0)
 		floor.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		floor.z_index = -9
+		floor.z_index = 0
 		add_child(floor)
 	var cam := Camera2D.new()
 	cam.name = "ArenaCam"
 	cam.enabled = true
-	cam.position = Vector2(ARENA_W * 0.5, ARENA_H * 0.5)
+	# Top-left lock: a centered camera at (640,360) crops the F-bowl edges
+	# whenever the live viewport is not 1280x720.
+	cam.anchor_mode = Camera2D.ANCHOR_MODE_FIXED_TOP_LEFT
+	cam.position = Vector2.ZERO
+	cam.zoom = Vector2.ONE
 	cam.ignore_rotation = true
+	cam.limit_left = 0
+	cam.limit_top = 0
+	cam.limit_right = int(ARENA_W)
+	cam.limit_bottom = int(ARENA_H)
 	add_child(cam)
 	cam.make_current()
 	walls = [
@@ -211,7 +232,7 @@ func _load_skills() -> void:
 				"kind": "projectile", "speed": 400, "damage": 16, "lifetime": 2.8, "radius": 14,
 				"mp_cost": 12, "hp_cost": 0, "pierce": 0, "homing": false,
 				"knockback": 120, "friendly_fire": false, "cooldown": 0.8, "windup": 0.45,
-				"min_charge": 0.5,
+				"min_charge": 0.0,
 			}
 		}
 
@@ -264,7 +285,15 @@ func _load_arena_map() -> Texture2D:
 		if img.load(path) != OK:
 			printerr("va-bus: failed to load arena map %s" % path)
 			continue
-		printerr("va-bus: arena map %s %dx%d" % [path, img.get_width(), img.get_height()])
+		var vp := Vector2.ZERO
+		var vport := get_viewport()
+		if vport:
+			vp = vport.get_visible_rect().size
+		var win := DisplayServer.window_get_size()
+		printerr(
+			"va-bus: arena map %s %dx%d viewport=%.0fx%.0f window=%dx%d"
+			% [path, img.get_width(), img.get_height(), vp.x, vp.y, win.x, win.y]
+		)
 		return ImageTexture.create_from_image(img)
 	return null
 
@@ -301,6 +330,11 @@ func _on_match_start(persona_id: String) -> void:
 	bind_persona("c1", pid)
 	match_live = true
 	_match_over = false
+	if _boot:
+		_boot.visible = false
+		_boot.layer = -1
+		_boot.queue_free()
+		_boot = null
 	if _hud:
 		_hud.text = "va-bus v1  persona=%s" % pid
 	printerr("va-bus: match start persona=%s" % pid)

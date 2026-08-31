@@ -51,6 +51,9 @@ def test_world_loads_map():
     check('spr.name = "ArenaMap"' in src or 'name = "ArenaMap"' in src, "ArenaMap node missing")
     check("ImageTexture.create_from_image" in src, "ImageTexture path missing")
     check("Camera2D" in src, "3/4 camera missing")
+    check("ANCHOR_MODE_FIXED_TOP_LEFT" in src, "camera must not center-crop the F bowl")
+    check("_lock_arena_viewport" in src, "viewport lock missing")
+    check("queue_free" in src, "boot overlay must free on 出战")
     load_fn = src.split("func _load_arena_map", 1)[1].split("func ", 1)[0]
     check("ColorRect" not in load_fn, "arena map loader should not be ColorRect")
     check("layout-f-bowl.jpg" in load_fn, load_fn)
@@ -59,7 +62,25 @@ def test_world_loads_map():
     check("Hey Kitsu" in boot or "hey-kitsu" in boot, "poster lock missing")
     check("Kitsu" in boot, "fox display name Kitsu missing")
     check("出战" in boot, "select 出战 missing")
+    check("PLATE_H" in boot, "top name plate height missing")
+    check("PosterPlate" in boot and "SelectPlate" in boot, "named plates missing")
+    check("TITLE_Y" in boot, "title y missing")
+    # Chrome lives at the top of 1280x720, not mid-screen under the hero.
+    check("Vector2(390, 360)" not in boot, "select name still mid-screen")
+    check("SelectHero" in boot, "hero node name missing")
     print("ok world.gd arena map load path")
+
+
+def test_boot_chrome_on_top():
+    boot = (ROOT / "game" / "boot_flow.gd").read_text(encoding="utf-8")
+    check("const PLATE_H := 80" in boot, boot)
+    check("const TITLE_Y := 16" in boot, boot)
+    check("START_POS := Vector2(568, 508)" in boot, "开始游戏 must stay small/low")
+    check("FIGHT_POS := Vector2(540, 560)" in boot, "出战 must stay low")
+    check("_top_plate" in boot, "live top plate helper missing")
+    check("z_index = 10" in boot, "chrome z-order missing")
+    check("_crop_banner_to_top" in boot, "poster crop missing")
+    print("ok boot chrome sits at the top")
 
 
 def test_play_help():
@@ -161,6 +182,81 @@ def test_headless_arena_map():
                 proc.wait(timeout=2)
 
 
+def test_boot_chrome_godot():
+    godot = find_godot()
+    if not godot:
+        print("skip boot chrome godot (no godot)")
+        return
+    ensure_class_cache(godot)
+    proc = subprocess.run(
+        [
+            godot,
+            "--headless",
+            "--audio-driver",
+            "Dummy",
+            "--path",
+            str(ROOT / "game"),
+            "--script",
+            "res://test_play_bugs.gd",
+        ],
+        cwd=str(ROOT),
+        text=True,
+        capture_output=True,
+        timeout=40,
+    )
+    out = (proc.stdout or "") + (proc.stderr or "")
+    check("PLAY_BUGS_TEST_OK" in out, "boot/arena chrome test failed:\n" + out[-3000:])
+    check("PLAY_BUGS_TEST_FAIL" not in out, out[-2000:])
+    print("ok boot chrome + F-bowl via Godot")
+
+
+def test_windowed_arena_map():
+    """Player path: windowed Godot, not --headless. Floor log must be the F bowl."""
+    godot = find_godot()
+    if not godot:
+        print("skip windowed arena map (no godot)")
+        return
+    ensure_class_cache(godot)
+    proc = subprocess.Popen(
+        [str(ROOT / "tools" / "run_game.sh"), "--bus=ws", "--port=19082"],
+        cwd=str(ROOT),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        env={**os.environ, "VA_SKIP_BOOT": "0"},
+    )
+    err_acc = ""
+    try:
+        fd = proc.stderr.fileno()
+        t0 = time.monotonic()
+        saw_map = False
+        while time.monotonic() - t0 < 20:
+            if proc.poll() is not None:
+                leftover = proc.stderr.read() or b""
+                err_acc += leftover.decode("utf-8", "replace")
+                break
+            r, _, _ = select.select([fd], [], [], 0.2)
+            if not r:
+                continue
+            chunk = os.read(fd, 8192)
+            if not chunk:
+                continue
+            err_acc += chunk.decode("utf-8", "replace")
+            if "va-bus: arena map " in err_acc and "layout-f-bowl.jpg" in err_acc:
+                saw_map = True
+                break
+        check(saw_map, "windowed boot did not load F-bowl texture:\n" + err_acc[-2000:])
+        check("no arena map texture, using ColorRect floor" not in err_acc, err_acc[-1500:])
+        print("ok windowed arena F-bowl texture")
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=2)
+
+
 def test_play_watches_game_pid():
     src = PLAY.read_text(encoding="utf-8")
     check("--watch-pid" in src, "play.sh should pass --watch-pid to the controller")
@@ -175,10 +271,13 @@ def main():
         PLAY.chmod(PLAY.stat().st_mode | 0o111)
     test_map_files()
     test_world_loads_map()
+    test_boot_chrome_on_top()
     test_play_help()
     test_play_check()
     test_play_watches_game_pid()
     test_headless_arena_map()
+    test_boot_chrome_godot()
+    test_windowed_arena_map()
     print("all play tests passed")
 
 

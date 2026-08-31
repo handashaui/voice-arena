@@ -52,9 +52,11 @@ class Asr:
         self._ws = None
         self._seq = 0
         self._reader: asyncio.Task | None = None
+        self.latest = ""
 
     async def start(self):
         """建立 ASR WebSocket 并发送初始化请求。"""
+        self.latest = ""
         request = VolcengineAsrRequestV3(
             audio=VolcengineAsrRequestV3.Audio(
                 format=STTAudioFormatV3.pcm, rate=self._rate, language=self._language
@@ -105,7 +107,14 @@ class Asr:
             )
         )
         try:
-            return await asyncio.wait_for(self._reader, timeout=10)
+            text = await asyncio.wait_for(self._reader, timeout=2.0)
+            return text or self.latest
+        except asyncio.TimeoutError:
+            reader = self._reader
+            if reader:
+                reader.cancel()
+                await asyncio.gather(reader, return_exceptions=True)
+            return self.latest
         finally:
             await self._ws.close()
             self._ws, self._reader = None, None
@@ -133,6 +142,7 @@ class Asr:
             text = _definite_text(result)
             if text:
                 texts.append(text)
+                self.latest = " ".join(dict.fromkeys(texts)).strip()
                 print(f"[asr] partial: {text}", file=sys.stderr, flush=True)
             if result.get("is_last_package"):
                 break

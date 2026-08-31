@@ -3,7 +3,7 @@
 
 Proves the docs/params.md gates:
   - default move is ~200 px/s (stage-cross 6.4 s, slower than the old 4.0 s)
-  - fireball cast at charge=0 is rejected
+  - fireball cast at charge=0 still yields a live projectile
   - fireball after min_charge reaches x=900 before expiry
   - two similar-power opposite-team fireballs fizzle both
   - spark is in the fox kit and casts without charge
@@ -34,7 +34,8 @@ OLD_CROSS_S = 4.0
 FIREBALL_EXPECT = 400.0
 FIREBALL_TOL = 50.0
 FIREBALL_HIT_X = 900.0
-FIREBALL_MIN_CHARGE = 0.5
+FIREBALL_MIN_CHARGE = 0.0
+TORNADO_MIN_CHARGE = 0.5
 JUMP_HEIGHT_MAX = 120.0
 ARENA_H = 720.0
 SPAWN_Y = 360.0
@@ -191,17 +192,33 @@ def live_checks(bus) -> None:
     ok("c1 start pos=%s" % c0["pos"])
     ok("state objects=%s (empty is fine)" % objects)
 
-    denied = act(
+    uncharged = act(
         bus,
         seq,
         "cast",
         1,
         {"skill": "fireball", "aim": {"dx": 1.0, "dy": 0.0}},
-        expect_ok=False,
     )
-    if denied["payload"].get("code") != "insufficient_charge":
-        fail("fireball at charge=0 code=%s want insufficient_charge" % denied["payload"].get("code"))
-    ok("fireball cast at charge=0 rejected insufficient_charge")
+    if not uncharged["payload"].get("ok"):
+        fail("fireball at charge=0 was rejected: %s" % uncharged["payload"])
+    saw_uncharged = False
+    t_end = time.time() + 1.8
+    while time.time() < t_end:
+        msg = bus.recv(0.2)
+        if msg is None or msg.get("type") != "state":
+            continue
+        kinds = [
+            e.get("kind")
+            for e in msg.get("payload", {}).get("entities", [])
+            if e.get("type") == "projectile"
+        ]
+        if "fireball" in kinds:
+            saw_uncharged = True
+            break
+    if not saw_uncharged:
+        fail("spoken-path fireball at charge=0 never appeared in state")
+    ok("fireball cast at charge=0 spawned a live projectile")
+    drain_states(bus, 3.6)
 
     # dx,dy is a short burst; measure default speed on a point-move.
     act(bus, seq, "move", 2, {"x": 900.0, "y": 360.0})

@@ -20,7 +20,7 @@ vad:
   impl: silero
   window: 512
   active_ms: 100
-  silence_ms: 900
+  silence_ms: 480
   on_prob: 0.7
 asr:
   provider: volcengine

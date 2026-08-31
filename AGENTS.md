@@ -36,7 +36,7 @@ Windowed play boots poster (`docs/design/boot/hey-kitsu.jpg`) then C 环形 sele
 v1 default is wait-for-orders: idle until the player commands; no autonomous move/cast or rambling self-talk.
 Voice `move` `dx,dy` is a short burst (`MOVE_BURST_PX` 140); mostly `-y` on a jumper is a hop (`JUMP_HEIGHT_MAX` 120), not a run to the north wall.
 Closing the Godot window must stop `tools/run.py` (`--watch-pid`) and release the mic.
-TTS plays on the same duplex stream as capture: mute/ignore mic frames while playing; VAD end-silence is 900 ms.
+TTS plays on the same duplex stream as capture: mute/ignore mic frames while playing; VAD end-silence is 480 ms (comma-safe, not the old 300 ms cut-off).
 
 ## How to run
 
@@ -84,7 +84,7 @@ Apply in `contracts/skills.json`, `contracts/personas.json`, plus constants in `
 Headless check: `python3 tools/tune_check.py`.
 Do not retune by editing protocol examples first.
 Voice latency is ~1 s, so default fox stage-cross is 6.4 s (200 px/s), not the old 4.0 s / 320 px/s.
-Heavy skills (`min_charge`, fireball/tornado) refuse `cast` until charge is high enough; light skills do not.
+Tornado still uses catalog `min_charge` 0.5. Fireball `min_charge` is 0 so a spoken 火球术 always produces a projectile; leftover charge is a damage bonus only.
 Similar-power traveling shots cancel (`power = damage * radius`, ratio `<= 1.5` in `game/world.gd` `CLASH_RATIO`).
 `_merge_proj` must copy catalog `kind` and `windup` or melee/dash/windup silently become instant traveling shots.
 Do not script combos in persona prompts; only list the kit.

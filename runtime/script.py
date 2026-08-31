@@ -13,7 +13,8 @@ _CAST_HINT = (
     "并提高 windup（出手更慢）。怎么用技能由玩家说，不要自己编连招。"
 )
 _CHARGE_HINT = (
-    "重技能必须先蓄力，charge 低于技能 min_charge 时 cast 会被拒；蓄满才加成伤害。"
+    "只有目录 min_charge>0 的技能（如龙卷风）需要先蓄力，不够会 insufficient_charge。"
+    "火球术可以直接 cast，蓄力只加成伤害。"
 )
 
 _BATTLEFIELD = """战场：
