@@ -507,7 +507,11 @@ async def run(args):
     row = get_persona(args.persona)
     skill_ids = [str(s) for s in (row.get("skills") or [])]
     default_skill = skill_ids[0] if skill_ids else "fireball"
-    tools = tools_for_persona(args.persona)
+    tools = [
+        t
+        for t in tools_for_persona(args.persona)
+        if (t.get("function") or {}).get("name") != "plan_when"
+    ]
     llm = (
         FakeLlm()
         if args.fake_llm

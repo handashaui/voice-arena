@@ -96,5 +96,55 @@
         "additionalProperties": false
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "plan_when",
+      "description": "等某个 world_event 再执行后续动作。event 是 payload.event 令牌，不是新的战斗动词。岩浆洞演示：「等它冲过来你就闪开」用 event=boss_charges，actions 里放躲开冲线的 move（短步 dx,dy，让它去撞石头）；「等它走到石笋下再打」用 event=boss_under_stalactite，actions 里 interact target=stalactite-1 intent=smash；「等它硬直」用 event=boss_stunned。没说「等」或时机已经到了就直接 move/interact/cast，不要 plan_when。不要拆成 wait/dodge。同一时间只挂一条计划；再调一次会覆盖还没触发的那条。玩家下一句新指令会取消还没触发的计划。事件一直不来就一直等，没有超时。事件到了由控制器立刻执行，不要再问模型，也不要从聊天里猜。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "string",
+            "description": "要等的 world_event.payload.event。演示令牌：boss_charges、boss_under_stalactite、boss_stunned。也可以是 smashed / revealed / wet / triggered / growl / hidden / fear。"
+          },
+          "kind": {
+            "type": "string",
+            "description": "可选，过滤 payload.kind：creature_sense 或 object_changed。省略则只匹配 event。"
+          },
+          "actions": {
+            "type": "array",
+            "description": "事件一到立刻执行的工具调用。每项 name 是 move / stop / charge / rest / cast / interact，其余字段与该工具相同。闪开：name=move 加 dx,dy。砸石笋：name=interact, target=stalactite-1, intent=smash。",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {"type": "string", "description": "move / stop / charge / rest / cast / interact"},
+                "arguments": {"type": "object", "description": "可选；省略时把 dx/dy/x/y/target/intent/skill 等写在这一层"},
+                "dx": {"type": "number"},
+                "dy": {"type": "number"},
+                "x": {"type": "number"},
+                "y": {"type": "number"},
+                "speed": {"type": "number"},
+                "target": {"type": "string"},
+                "intent": {"type": "string"},
+                "skill": {"type": "string"},
+                "on": {"type": "boolean"},
+                "tx": {"type": "number"},
+                "ty": {"type": "number"},
+                "damage": {"type": "number"},
+                "lifetime": {"type": "number"},
+                "radius": {"type": "number"},
+                "windup": {"type": "number"}
+              },
+              "required": ["name"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["event", "actions"],
+        "additionalProperties": false
+      }
+    }
   }
 ]

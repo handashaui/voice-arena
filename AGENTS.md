@@ -18,6 +18,9 @@ Do not invent new message types for new skills; add a row to `skills.json` and k
 Arena props ride `state.payload.objects[]` (`kind` in `water|trigger|hidden`), not `entities`.
 v1 1v1 snapshots emit `objects: []`.
 World cues the controller must not scrape from chat are `type: "world_event"` (`object_changed`, `creature_sense`, plus `event` tokens such as `boss_charges`).
+The player loop matches `payload.event` against one `plan_when` slot (`runtime/plan.py`) and fires stored tools with no extra LLM turn. Not a wire verb; do not add wait/dodge.
+A new player order or a new `plan_when` replaces the slot; there is no timeout.
+A later `speech_start` epoch bump does not drop a waiting slot.
 Object use is one `interact` tool/verb (`target` is an `objects[]` id, optional `intent` string).
 Do not add drink/smash/look/comfort as verbs.
 Additive wire is documented as **v1.1**; envelope `v` stays integer `1`.

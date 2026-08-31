@@ -20,6 +20,7 @@ from asr import Asr, MODEL as ASR_MODEL, URL as ASR_URL
 from bus import Bus, bind_tool_call
 from llm import FakeLlm, Llm, MODEL as LLM_MODEL, BASE_URL as LLM_BASE
 from loop import parse_args, play_turn
+from plan import PLAN_WHEN, PendingPlan, fire_world_event, parse_plan_when
 from script import (
     Script,
     compact_world,
@@ -59,7 +60,7 @@ def free_port() -> int:
 
 
 COMBAT_TOOLS = ["move", "stop", "charge", "rest", "cast"]
-TOOL_NAMES = COMBAT_TOOLS + ["interact"]
+TOOL_NAMES = COMBAT_TOOLS + ["interact", "plan_when"]
 OBJECT_KINDS = ("water", "trigger", "hidden")
 OBJECT_EVENTS = ("smashed", "revealed", "wet", "triggered")
 SENSE_EVENTS = (
@@ -80,7 +81,8 @@ def test_tools_json():
     for verb in COMBAT_TOOLS:
         check(verb in names, f"tools.json missing {verb}")
     check(names.count("interact") == 1, names)
-    for extra in ("drink", "smash", "look", "comfort"):
+    check(names.count("plan_when") == 1, names)
+    for extra in ("drink", "smash", "look", "comfort", "wait", "dodge", "wait_for"):
         check(extra not in names, f"extra verb {extra}")
     by_name = {t["function"]["name"]: t["function"] for t in tools}
     cast = by_name["cast"]
@@ -105,6 +107,13 @@ def test_tools_json():
     check("target" in iprops, iprops)
     check("intent" in iprops, iprops)
     check("target" in (interact["parameters"].get("required") or []), interact)
+    plan_when = by_name["plan_when"]
+    pprops = plan_when["parameters"]["properties"]
+    check("event" in pprops, pprops)
+    check("actions" in pprops, pprops)
+    required = plan_when["parameters"].get("required") or []
+    check("event" in required and "actions" in required, required)
+    check("不要拆成 wait" in plan_when["description"], plan_when["description"])
     print("ok tools.json")
 
 
@@ -194,6 +203,12 @@ def test_persona_library():
         check("不要自己 move" in sys_prompt and "不要自己 cast" in sys_prompt, sys_prompt)
         check("既要说话，也要调用工具" not in sys_prompt, sys_prompt)
         check("不要长篇自言自语" in sys_prompt, sys_prompt)
+        check("plan_when" in sys_prompt, sys_prompt)
+        check("boss_charges" in sys_prompt, sys_prompt)
+        check("boss_under_stalactite" in sys_prompt, sys_prompt)
+        check("boss_stunned" in sys_prompt, sys_prompt)
+        check("没有超时" in sys_prompt, sys_prompt)
+        check("不要自己 plan_when" in sys_prompt, sys_prompt)
     print("ok persona library")
 
 
@@ -231,6 +246,17 @@ def test_bind():
     check(bind_tool_call("interact", {}, 2, "c1", facing) is None, "interact without target dropped")
     check(bind_tool_call("hang_up", {}, 1, "c1", facing) is None, "unknown tool dropped")
     check(bind_tool_call("smash", {"target": "cover-1"}, 2, "c1", facing) is None, "smash is not a verb")
+    check(
+        bind_tool_call(
+            "plan_when",
+            {"event": "boss_charges", "actions": [{"name": "move", "dx": 0, "dy": -1}]},
+            2,
+            "c1",
+            facing,
+        )
+        is None,
+        "plan_when is not a wire verb",
+    )
 
     dropped = bind_tool_call(
         "cast",
@@ -943,6 +969,7 @@ def test_v11_protocol_samples():
         "boss_charges",
         "boss_under_stalactite",
         "boss_stunned",
+        "plan_when",
         *CAVE_OBJECT_IDS,
     ):
         check(needle in proto, f"protocol.md missing {needle}")
@@ -1158,12 +1185,329 @@ def test_v11_protocol_samples():
     print("ok v1.1 protocol samples")
 
 
+def test_plan_when_parse_and_slot():
+    dodge = parse_plan_when(
+        {
+            "event": "boss_charges",
+            "actions": [{"name": "move", "dx": 0.0, "dy": -1.0}],
+        }
+    )
+    check(dodge and dodge["event"] == "boss_charges", dodge)
+    check(dodge["actions"][0]["name"] == "move", dodge)
+    check(dodge["actions"][0]["arguments"]["dy"] == -1.0, dodge)
+
+    nested = parse_plan_when(
+        {
+            "event": "boss_charges",
+            "actions": [{"name": "move", "arguments": {"dx": 1.0, "dy": 0.0}}],
+        }
+    )
+    check(nested["actions"][0]["arguments"]["dx"] == 1.0, nested)
+
+    smash = parse_plan_when(
+        {
+            "event": "boss_under_stalactite",
+            "kind": "creature_sense",
+            "actions": [{"name": "interact", "target": "stalactite-1", "intent": "smash"}],
+        }
+    )
+    check(smash["event"] == "boss_under_stalactite", smash)
+    check(smash["kind"] == "creature_sense", smash)
+    check(smash["actions"][0]["arguments"]["target"] == "stalactite-1", smash)
+
+    stunned = parse_plan_when(
+        {
+            "event": "boss_stunned",
+            "actions": [{"name": "cast", "skill": "spark", "dx": 1, "dy": 0}],
+        }
+    )
+    check(stunned and stunned["event"] == "boss_stunned", stunned)
+
+    check(parse_plan_when({"event": "boss_charges"}) is None, "actions required")
+    check(parse_plan_when({"actions": [{"name": "move", "dx": 1}]}) is None, "event required")
+    check(parse_plan_when({"event": "boss_charges", "actions": [{"name": "wait"}]}) is None, "wait is not an action")
+
+    plan = PendingPlan()
+    armed = plan.arm_from_tool(
+        {"event": "boss_charges", "actions": [{"name": "move", "dx": 0, "dy": -1}]},
+        epoch=3,
+    )
+    check(armed and plan.slot["epoch"] == 3, plan.slot)
+    check(plan.take_if_match({"kind": "creature_sense", "event": "growl"}) is None, "unmatched keeps slot")
+    check(plan.slot is not None, "slot still armed")
+    taken = plan.take_if_match({"kind": "creature_sense", "event": "boss_charges", "actor": "e1"})
+    check(taken and taken["event"] == "boss_charges", taken)
+    check(plan.slot is None, "one-shot")
+    check(plan.take_if_match({"event": "boss_charges"}) is None, "already spent")
+
+    plan.arm_from_tool(
+        {"event": "boss_charges", "actions": [{"name": "move", "dx": 0, "dy": -1}]},
+        epoch=1,
+    )
+    plan.arm_from_tool(
+        {
+            "event": "boss_stunned",
+            "actions": [{"name": "interact", "target": "stalactite-1", "intent": "smash"}],
+        },
+        epoch=2,
+    )
+    check(plan.slot["event"] == "boss_stunned", plan.slot)
+    check(plan.take_if_match({"event": "boss_charges"}) is None, "replaced plan ignores old event")
+    check(plan.slot["event"] == "boss_stunned", plan.slot)
+
+    plan.replace_on_player_order()
+    check(plan.slot is None, "new player order clears")
+    print("ok plan_when parse + slot")
+
+
+class _PlanWhenLlm:
+    def __init__(self):
+        self.calls = 0
+
+    async def stream(self, messages):
+        self.calls += 1
+        yield "好，等它冲过来我再闪。"
+        yield {
+            "name": PLAN_WHEN,
+            "arguments": {
+                "event": "boss_charges",
+                "actions": [{"name": "move", "dx": 0.0, "dy": -1.0}],
+            },
+        }
+
+    async def aclose(self):
+        return
+
+
+class _CastOnlyLlm:
+    def __init__(self, counter):
+        self.counter = counter
+
+    async def stream(self, messages):
+        self.counter["n"] += 1
+        yield "火球！"
+        yield {"name": "cast", "arguments": {"skill": "fireball", "dx": 1.0, "dy": 0.0}}
+
+    async def aclose(self):
+        return
+
+
+def _world_event(event, kind="creature_sense"):
+    return {
+        "v": 1,
+        "type": "world_event",
+        "id": "g-plan-1",
+        "tick": 2400,
+        "t_ms": 0,
+        "payload": {"kind": kind, "event": event, "actor": "e1"},
+    }
+
+
+def _action_verbs(bus: Bus):
+    return [m["payload"].get("verb") for m in bus.sent if m.get("type") == "action"]
+
+
+async def test_plan_when_fires_without_second_llm():
+    port = free_port()
+    stub = await asyncio.create_subprocess_exec(
+        sys.executable,
+        str(ROOT / "tools" / "stub_bus.py"),
+        "--ws",
+        "--port",
+        str(port),
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    bus = Bus("ws", url=f"ws://127.0.0.1:{port}", actor="c1")
+    plan = PendingPlan()
+    llm = _PlanWhenLlm()
+    epoch = {"n": 1}
+
+    def epoch_get():
+        return epoch["n"]
+
+    async def on_world_event(payload):
+        return await fire_world_event(
+            bus, plan, payload, epoch_get(), default_skill="fireball"
+        )
+
+    bus.on_world_event = on_world_event
+    try:
+        await bus.start()
+        logs = []
+        text = await play_turn(
+            bus,
+            llm.stream([]),
+            1,
+            epoch_get,
+            None,
+            False,
+            logs.append,
+            plan=plan,
+        )
+        check("闪" in text or "好" in text, text)
+        check(llm.calls == 1, llm.calls)
+        check(plan.slot is not None, plan.slot)
+        check(plan.slot["event"] == "boss_charges", plan.slot)
+        check(plan.slot["actions"][0]["name"] == "move", plan.slot)
+        check("plan_when" not in _action_verbs(bus), _action_verbs(bus))
+        check(any("plan_when event=boss_charges" in m for m in logs), logs)
+
+        before = [m for m in bus.sent if m.get("type") == "action"]
+        bus._dispatch(_world_event("boss_stunned"))
+        await asyncio.sleep(0.1)
+        check(plan.slot is not None, "unmatched event must keep the slot")
+        check(len([m for m in bus.sent if m.get("type") == "action"]) == len(before), "no fire yet")
+
+        bus._dispatch(_world_event("boss_charges"))
+        await asyncio.sleep(0.15)
+        check(plan.slot is None, "matching event spends the slot")
+        check(llm.calls == 1, f"second LLM call on trigger: {llm.calls}")
+        moves = [
+            m
+            for m in bus.sent
+            if m.get("type") == "action" and m["payload"].get("verb") == "move"
+        ]
+        check(len(moves) == 1, moves)
+        check(moves[0]["payload"].get("dy") == -1.0, moves[0])
+        check(moves[0]["payload"].get("epoch") == 1, moves[0])
+        check("plan_when" not in _action_verbs(bus), _action_verbs(bus))
+
+        after = len(moves)
+        bus._dispatch(_world_event("boss_charges"))
+        await asyncio.sleep(0.1)
+        moves2 = [
+            m
+            for m in bus.sent
+            if m.get("type") == "action" and m["payload"].get("verb") == "move"
+        ]
+        check(len(moves2) == after, "one-shot must not re-fire")
+        print("ok plan_when maps + fires dodge without second LLM")
+    finally:
+        await bus.close()
+        stub.kill()
+        await stub.wait()
+
+
+async def test_plan_when_survives_later_epoch():
+    port = free_port()
+    stub = await asyncio.create_subprocess_exec(
+        sys.executable,
+        str(ROOT / "tools" / "stub_bus.py"),
+        "--ws",
+        "--port",
+        str(port),
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    bus = Bus("ws", url=f"ws://127.0.0.1:{port}", actor="c1")
+    plan = PendingPlan()
+    llm = _PlanWhenLlm()
+    epoch = {"n": 3}
+
+    def epoch_get():
+        return epoch["n"]
+
+    async def on_world_event(payload):
+        return await fire_world_event(
+            bus, plan, payload, epoch_get(), default_skill="fireball"
+        )
+
+    bus.on_world_event = on_world_event
+    try:
+        await bus.start()
+        await play_turn(
+            bus, llm.stream([]), 3, epoch_get, None, False, lambda m: None, plan=plan
+        )
+        check(llm.calls == 1, llm.calls)
+        check(plan.slot and plan.slot["event"] == "boss_charges", plan.slot)
+        check(plan.slot["epoch"] == 3, plan.slot)
+
+        epoch["n"] = 4
+        bus._dispatch(_world_event("boss_charges"))
+        await asyncio.sleep(0.15)
+        check(plan.slot is None, "matching event spends the slot after epoch bump")
+        check(llm.calls == 1, f"second LLM call on trigger: {llm.calls}")
+        moves = [
+            m
+            for m in bus.sent
+            if m.get("type") == "action" and m["payload"].get("verb") == "move"
+        ]
+        check(len(moves) == 1, moves)
+        check(moves[0]["payload"].get("dy") == -1.0, moves[0])
+        print("ok plan_when fires after later epoch bump")
+    finally:
+        await bus.close()
+        stub.kill()
+        await stub.wait()
+
+
+async def test_plan_when_replaced_by_new_player_order():
+    port = free_port()
+    stub = await asyncio.create_subprocess_exec(
+        sys.executable,
+        str(ROOT / "tools" / "stub_bus.py"),
+        "--ws",
+        "--port",
+        str(port),
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    bus = Bus("ws", url=f"ws://127.0.0.1:{port}", actor="c1")
+    plan = PendingPlan()
+    llm = _PlanWhenLlm()
+    calls = {"n": 0}
+    epoch = {"n": 1}
+
+    def epoch_get():
+        return epoch["n"]
+
+    async def on_world_event(payload):
+        return await fire_world_event(
+            bus, plan, payload, epoch_get(), default_skill="fireball"
+        )
+
+    bus.on_world_event = on_world_event
+    try:
+        await bus.start()
+        await play_turn(
+            bus, llm.stream([]), 1, epoch_get, None, False, lambda m: None, plan=plan
+        )
+        check(plan.slot and plan.slot["event"] == "boss_charges", plan.slot)
+
+        epoch["n"] = 2
+        dropped = plan.replace_on_player_order()
+        check(dropped and dropped["event"] == "boss_charges", dropped)
+        await play_turn(
+            bus,
+            _CastOnlyLlm(calls).stream([]),
+            2,
+            epoch_get,
+            None,
+            False,
+            lambda m: None,
+            plan=plan,
+        )
+        check(plan.slot is None, "new order did not re-arm plan_when")
+        check(calls["n"] == 1, calls)
+        check("cast" in _action_verbs(bus), _action_verbs(bus))
+        n_move = _action_verbs(bus).count("move")
+
+        bus._dispatch(_world_event("boss_charges"))
+        await asyncio.sleep(0.15)
+        check(_action_verbs(bus).count("move") == n_move, "cleared plan must not dodge")
+        check(llm.calls == 1, llm.calls)
+        print("ok new player order replaces pending plan_when")
+    finally:
+        await bus.close()
+        stub.kill()
+        await stub.wait()
+
+
 async def main():
     test_tools_json()
     test_v11_protocol_samples()
     test_persona_library()
     test_stacks()
     test_bind()
+    test_plan_when_parse_and_slot()
     test_compact_world()
     test_persona_flag()
     test_trainer_args()
@@ -1178,6 +1522,9 @@ async def main():
     await test_ws_reconnect()
     await test_stdio_reconnect()
     await test_stale_epoch_drops_send()
+    await test_plan_when_fires_without_second_llm()
+    await test_plan_when_survives_later_epoch()
+    await test_plan_when_replaced_by_new_player_order()
     await test_trainer_e1_tick_jsonl()
     await test_trainer_cli_once_stub()
     print("all tests passed")
