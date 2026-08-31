@@ -692,7 +692,7 @@ Illegal while `dead` or `stunned`.
 While `resting`, `move` and `cast` are rejected with `busy`.
 A new `rest {on:false}` or `charge` or (after rest ends) `move` is the way out.
 Regen rates are game-side (+15 hp/s, +20 mp/s; `docs/params.md`).
-Heavy `cast` also needs catalog `min_charge`.
+Heavy `cast` may need catalog `min_charge` (tornado 0.5). Fireball is 0 so a spoken 火球术 always fires.
 Not on the wire.
 
 ### Verb: `cast` (spawn a skill / projectile)
@@ -728,9 +728,10 @@ Cast while `resting` or `stunned` or `dead` → `busy` / `dead`.
 Cast while `moving` is allowed (fireball from current pos).
 Cast while `charging` is allowed and consumes the charge if the gate passes.
 
-Charge gate (game-side, not a new verb): catalog `min_charge` (fireball and tornado are `0.5`).
+Charge gate (game-side, not a new verb): catalog `min_charge` (tornado is `0.5`; fireball is `0`).
 `cast` with `actor.charge` below that is rejected `insufficient_charge`.
 The meter is not consumed on reject.
+Spoken 火球术 must still produce a projectile at charge=0; charge is a damage bonus.
 Numbers: `docs/params.md`.
 
 Charge bonus (game-side, not on the wire): if the gate passes and `actor.charge > 0`, `damage *= (1 + charge)` and charge resets to 0.
@@ -840,13 +841,13 @@ Each `skills.json` row has a `kind`. `cast` stays the only skill verb.
 | `friendly_fire` | bool | false | false | If false, ignore same `team` |
 | `cooldown` | number s | (none) | 0.8 | Catalog only. Remaining time is `cd[skill]` on the creature |
 | `windup` | number s | 0 | 0.45 | Casting state time before the skill releases. Copied from the catalog; voice may raise it. |
-| `min_charge` | number 0..1 | 0 | 0.5 | Catalog only. `cast` rejected `insufficient_charge` if `actor.charge` is below this. |
+| `min_charge` | number 0..1 | 0 | 0 | Catalog only. `cast` rejected `insufficient_charge` if `actor.charge` is below this. Fireball is 0 so a spoken 火球术 always fires. |
 | `range` | number px | 0 | (n/a) | Melee reach. `dash_cut` uses it for the follow-up hit. |
 | `duration` | number s | 0 | (n/a) | Dash length. `eagle_strike` is 3.0. |
 | `hits` | int | 1 | (n/a) | Melee pulses (`flurry` is 3). |
 | `up_speed` | number px/s | 0 | (n/a) | `eagle_strike` upward kick (`-y`). Catalog 480 px/s; gravity hop, not a ceiling slam. |
 
-Numbers: `docs/params.md`. Catalog row wins for fireball (`speed` 400, `knockback` 120, `min_charge` 0.5).
+Numbers: `docs/params.md`. Catalog row wins for fireball (`speed` 400, `knockback` 120, `min_charge` 0).
 The omitted-field default for `knockback` remains `0` for skills that do not set it.
 The omitted-field default for `speed` is 400.
 

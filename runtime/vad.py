@@ -6,7 +6,9 @@ RATE = 16000
 WINDOW = 512
 WINDOW_MS = WINDOW * 1000 / RATE
 ACTIVE_MS = 100
-SILENCE_MS = 900
+# 300ms cut commas. 900ms is a full beat of dead air after the player stops.
+# 480ms is past a short 顿号/comma (~380ms) and well under a 900ms hang.
+SILENCE_MS = 480
 ON_PROB = 0.7
 
 

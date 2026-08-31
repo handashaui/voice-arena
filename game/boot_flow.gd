@@ -8,6 +8,12 @@ signal match_start(persona_id)
 
 const POSTER_LOCK := "boot/hey-kitsu.jpg"
 const POSTER_SCENE := "boot/scene.jpg"
+const VIEW_W := 1280
+const VIEW_H := 720
+const PLATE_H := 80
+const TITLE_Y := 16
+const START_POS := Vector2(568, 508)
+const FIGHT_POS := Vector2(540, 560)
 const ORDER: PackedStringArray = ["fox", "owl", "weasel"]
 const DISPLAY := {
 	"fox": "Kitsu",
@@ -85,27 +91,97 @@ func _tex(path: String) -> Texture2D:
 	return ImageTexture.create_from_image(img)
 
 
+func _crop_banner_to_top(img: Image, tw: int, th: int) -> Image:
+	# scene.jpg is 1376x768 with the dark name bar mid-frame. Crop so that bar
+	# sits at y=0 of the 1280x720 window, matching locked composition A.
+	var w := img.get_width()
+	var h := img.get_height()
+	if w <= 0 or h <= 0:
+		return img
+	var banner_y := 0
+	var step := 16
+	var cols := maxi(1, w / step)
+	for y in mini(h, 220):
+		var dark := 0
+		for x in range(0, w, step):
+			var c := img.get_pixel(x, y)
+			if c.r + c.g + c.b < 0.28:
+				dark += 1
+		if float(dark) / float(cols) >= 0.7:
+			banner_y = y
+			break
+	var x0 := maxi(0, int(floor((w - tw) * 0.5)))
+	var y0 := banner_y
+	if y0 + th > h:
+		y0 = maxi(0, h - th)
+	if x0 + tw > w:
+		x0 = maxi(0, w - tw)
+	var cw := mini(tw, w - x0)
+	var ch := mini(th, h - y0)
+	if cw <= 0 or ch <= 0:
+		return img
+	return img.get_region(Rect2i(x0, y0, cw, ch))
+
+
+func _poster_texture() -> Texture2D:
+	var path := _design_dir().path_join(POSTER_SCENE)
+	if FileAccess.file_exists(path):
+		var img := Image.new()
+		if img.load(path) == OK:
+			img = _crop_banner_to_top(img, VIEW_W, VIEW_H)
+			return ImageTexture.create_from_image(img)
+	return _tex(path)
+
+
+func _top_plate(parent: Control, plate_name: String) -> ColorRect:
+	# Live name plate / wordmark frame. Always y=0, above portraits/background.
+	var plate := ColorRect.new()
+	plate.name = plate_name
+	plate.position = Vector2(0, 0)
+	plate.size = Vector2(VIEW_W, PLATE_H)
+	plate.color = Color(0.05, 0.04, 0.08, 1)
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plate.z_index = 8
+	parent.add_child(plate)
+	var edge := ColorRect.new()
+	edge.name = plate_name + "Edge"
+	edge.position = Vector2(0, PLATE_H - 2)
+	edge.size = Vector2(VIEW_W, 2)
+	edge.color = Color(0.93, 0.78, 0.42, 0.9)
+	edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	edge.z_index = 9
+	parent.add_child(edge)
+	return plate
+
+
 func _build_poster() -> void:
 	_poster = Control.new()
+	_poster.name = "Poster"
 	_poster.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_poster.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_poster)
 
 	var bg := TextureRect.new()
+	bg.name = "PosterBg"
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	bg.stretch_mode = TextureRect.STRETCH_SCALE
 	# hey-kitsu.jpg is the locked freeze (baked type). scene.jpg is the same plate
 	# without type so the live 开始游戏 control can sit small/low.
-	bg.texture = _tex(_design_dir().path_join(POSTER_SCENE))
+	bg.texture = _poster_texture()
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_poster.add_child(bg)
 
+	_top_plate(_poster, "PosterPlate")
+
 	var title := Label.new()
+	title.name = "PosterTitle"
 	title.text = "Hey Kitsu!"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.position = Vector2(0, 14)
-	title.size = Vector2(1280, 52)
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title.position = Vector2(0, TITLE_Y)
+	title.size = Vector2(VIEW_W, PLATE_H - TITLE_Y * 2)
+	title.z_index = 10
 	title.add_theme_font_size_override("font_size", 40)
 	title.add_theme_color_override("font_color", Color(0.93, 0.78, 0.42))
 	title.add_theme_color_override("font_outline_color", Color(0.05, 0.04, 0.08))
@@ -113,19 +189,22 @@ func _build_poster() -> void:
 	_poster.add_child(title)
 
 	var start := Button.new()
+	start.name = "PosterStart"
 	start.text = "开始游戏"
-	start.position = Vector2(568, 508)
+	start.position = START_POS
 	start.size = Vector2(144, 32)
+	start.z_index = 10
 	start.add_theme_font_size_override("font_size", 14)
 	_flat_button(start, Color(0.82, 0.42, 0.16), Color(0.96, 0.86, 0.70))
 	start.pressed.connect(_on_start)
 	_poster.add_child(start)
 
 	var credit := Label.new()
+	credit.name = "PosterCredit"
 	credit.text = "Voice Arena"
 	credit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	credit.position = Vector2(0, 688)
-	credit.size = Vector2(1280, 22)
+	credit.size = Vector2(VIEW_W, 22)
 	credit.add_theme_font_size_override("font_size", 12)
 	credit.add_theme_color_override("font_color", Color(0.72, 0.72, 0.76))
 	_poster.add_child(credit)
@@ -133,11 +212,13 @@ func _build_poster() -> void:
 
 func _build_select() -> void:
 	_select = Control.new()
+	_select.name = "Select"
 	_select.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_select.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_select)
 
 	var bg := TextureRect.new()
+	bg.name = "SelectBg"
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
@@ -147,83 +228,103 @@ func _build_select() -> void:
 	_select.add_child(bg)
 
 	var dim := ColorRect.new()
+	dim.name = "SelectDim"
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.color = Color(0.04, 0.04, 0.07, 0.45)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_select.add_child(dim)
 
-	var title := Label.new()
-	title.text = "选择你的精灵"
-	title.position = Vector2(36, 22)
-	title.add_theme_font_size_override("font_size", 22)
-	title.add_theme_color_override("font_color", Color(0.92, 0.90, 0.84))
-	_select.add_child(title)
-
-	_left = _portrait_rect(Vector2(60, 220), Vector2(220, 220))
+	_left = _portrait_rect(Vector2(60, 230), Vector2(220, 220))
+	_left.name = "SelectLeft"
 	_select.add_child(_left)
-	_hero = _portrait_rect(Vector2(430, 36), Vector2(420, 320))
+	_hero = _portrait_rect(Vector2(430, 100), Vector2(420, 300))
+	_hero.name = "SelectHero"
 	_select.add_child(_hero)
-	_right = _portrait_rect(Vector2(1000, 220), Vector2(220, 220))
+	_right = _portrait_rect(Vector2(1000, 230), Vector2(220, 220))
+	_right.name = "SelectRight"
 	_select.add_child(_right)
 
 	var prev := Button.new()
+	prev.name = "SelectPrev"
 	prev.text = "<"
-	prev.position = Vector2(28, 300)
+	prev.position = Vector2(28, 310)
 	prev.size = Vector2(40, 48)
 	prev.pressed.connect(func(): _rotate(-1))
 	_select.add_child(prev)
 
 	var nxt := Button.new()
+	nxt.name = "SelectNext"
 	nxt.text = ">"
-	nxt.position = Vector2(1212, 300)
+	nxt.position = Vector2(1212, 310)
 	nxt.size = Vector2(40, 48)
 	nxt.pressed.connect(func(): _rotate(1))
 	_select.add_child(nxt)
 
+	_top_plate(_select, "SelectPlate")
+
+	var hint := Label.new()
+	hint.name = "SelectHint"
+	hint.text = "选择你的精灵"
+	hint.position = Vector2(28, 26)
+	hint.size = Vector2(280, 28)
+	hint.z_index = 10
+	hint.add_theme_font_size_override("font_size", 18)
+	hint.add_theme_color_override("font_color", Color(0.92, 0.90, 0.84))
+	_select.add_child(hint)
+
 	_name = Label.new()
+	_name.name = "SelectName"
 	_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_name.position = Vector2(390, 360)
-	_name.size = Vector2(500, 34)
-	_name.add_theme_font_size_override("font_size", 28)
+	_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_name.position = Vector2(0, TITLE_Y)
+	_name.size = Vector2(VIEW_W, PLATE_H - TITLE_Y * 2)
+	_name.z_index = 10
+	_name.add_theme_font_size_override("font_size", 32)
 	_name.add_theme_color_override("font_color", Color(0.96, 0.82, 0.45))
 	_select.add_child(_name)
 
 	_blurb = Label.new()
+	_blurb.name = "SelectBlurb"
 	_blurb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_blurb.position = Vector2(390, 396)
+	_blurb.position = Vector2(390, 414)
 	_blurb.size = Vector2(500, 22)
 	_blurb.add_theme_font_size_override("font_size", 14)
 	_blurb.add_theme_color_override("font_color", Color(0.82, 0.80, 0.74))
 	_select.add_child(_blurb)
 
 	_loco = Label.new()
+	_loco.name = "SelectLoco"
 	_loco.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_loco.position = Vector2(390, 420)
+	_loco.position = Vector2(390, 438)
 	_loco.size = Vector2(500, 20)
 	_loco.add_theme_font_size_override("font_size", 13)
 	_loco.add_theme_color_override("font_color", Color(0.70, 0.72, 0.68))
 	_select.add_child(_loco)
 
 	_stats = Label.new()
+	_stats.name = "SelectStats"
 	_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_stats.position = Vector2(390, 448)
+	_stats.position = Vector2(390, 464)
 	_stats.size = Vector2(500, 22)
 	_stats.add_theme_font_size_override("font_size", 14)
 	_stats.add_theme_color_override("font_color", Color(0.86, 0.86, 0.88))
 	_select.add_child(_stats)
 
 	_skills = Label.new()
+	_skills.name = "SelectSkills"
 	_skills.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_skills.position = Vector2(390, 476)
+	_skills.position = Vector2(390, 488)
 	_skills.size = Vector2(500, 22)
 	_skills.add_theme_font_size_override("font_size", 15)
 	_skills.add_theme_color_override("font_color", Color(0.95, 0.78, 0.42))
 	_select.add_child(_skills)
 
 	var fight := Button.new()
+	fight.name = "SelectFight"
 	fight.text = "出战"
-	fight.position = Vector2(540, 520)
+	fight.position = FIGHT_POS
 	fight.size = Vector2(200, 44)
+	fight.z_index = 10
 	fight.add_theme_font_size_override("font_size", 20)
 	_flat_button(fight, Color(0.72, 0.28, 0.14), Color(1, 0.95, 0.9))
 	fight.pressed.connect(_on_fight)

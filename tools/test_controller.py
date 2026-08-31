@@ -144,6 +144,8 @@ def test_tools_json():
         "dart",
     ):
         check(skill in desc, f"cast desc missing {skill}")
+    check("不需蓄力即可放出" in desc, desc)
+    check("立刻 cast fireball" in desc, desc)
     interact = by_name["interact"]
     iprops = interact["parameters"]["properties"]
     check("target" in iprops, iprops)
@@ -230,7 +232,7 @@ def test_persona_library():
     check(fox == 200, fox)
     check(skills["fireball"]["speed"] == 2 * fox, skills["fireball"]["speed"])
     check(skills["fireball"]["speed"] == 400, skills["fireball"]["speed"])
-    check(float(skills["fireball"]["min_charge"]) == 0.5, skills["fireball"])
+    check(float(skills["fireball"]["min_charge"]) == 0.0, skills["fireball"])
     check(skills["fireball"]["knockback"] == 120, skills["fireball"])
     check(skills["fireball"]["kind"] == "projectile", skills["fireball"])
     check(skills["spark"]["kind"] == "projectile", skills["spark"])
@@ -763,6 +765,8 @@ def test_stacks():
     check(fast["llm"]["model"] == "dashscope/qwen3.7-flash", fast["llm"]["model"])
     check(fast["asr"]["model"] == "volcengine/doubao-asr-sauc-2.0", fast["asr"])
     check(fast["tts"]["model"] == "fish-audio/s2.1-pro", fast["tts"]["model"])
+    check(float(fast["vad"]["silence_ms"]) == 480, fast["vad"])
+    check(float(cur["vad"]["silence_ms"]) == 480, cur["vad"])
     check(resolve_voice(fast, "fox") == "6e11bc618a194622a80f2cd42f565761", resolve_voice(fast, "fox"))
     check(resolve_voice(fast, "owl") == "a1600a7b5e544805bfc5a71b5be8fc9e", resolve_voice(fast, "owl"))
     check(resolve_voice(fast, "weasel") == "a4820cddb419424eba5b22a2cbed747a", resolve_voice(fast, "weasel"))
@@ -851,6 +855,27 @@ def test_vad_pause_and_tts_echo():
     check("speech_start" in events, events)
     check("speech_end" not in events, f"pause ended the turn too early: {events}")
 
+    # Live stacks use 480ms. A 400ms pause must not wait a full 900ms (28 windows).
+    from vad import SILENCE_MS as LIVE_SILENCE_MS
+
+    check(LIVE_SILENCE_MS <= 520, LIVE_SILENCE_MS)
+    check(LIVE_SILENCE_MS >= 400, LIVE_SILENCE_MS)
+    live = Vad(
+        model=_StubVad([0.9] * 6 + [0.05] * 40),
+        stack={"vad": {"silence_ms": LIVE_SILENCE_MS}},
+    )
+    live_events = []
+    end_at = None
+    for i in range(46):
+        live_events.extend(live.feed(pcm))
+        if "speech_end" in live_events and end_at is None:
+            end_at = i + 1
+    check("speech_start" in live_events, live_events)
+    check(end_at is not None, "tuned VAD never ended the turn")
+    # 900ms would be ~28 silent windows after speech. 480ms is ~15.
+    check(end_at < 6 + 28, f"still waiting ~900ms: end_at={end_at}")
+    check(end_at >= 6 + 12, f"comma-length pause cut the turn: end_at={end_at}")
+
     # Live player turn: loud TTS into capture is muted to zeros; do not feed VAD while playing.
     v2 = Vad(model=_StubVad([0.9] * 8 + [0.05] * 40), silence_ms=900)
     events2 = []
@@ -864,6 +889,51 @@ def test_vad_pause_and_tts_echo():
     check("speech_end" not in events2, events2)
     check(v2._speaking is True, "player turn should still be live")
     print("ok VAD pause + TTS echo gate")
+
+
+async def test_spoken_fireball_at_zero_charge():
+    """Stub 火球术 at charge=0 must still emit a fireball cast, not a silent reject."""
+    skills = load_skills()
+    check(float(skills["fireball"]["min_charge"]) == 0.0, skills["fireball"])
+    port = free_port()
+    stub = await asyncio.create_subprocess_exec(
+        sys.executable,
+        str(ROOT / "tools" / "stub_bus.py"),
+        "--ws",
+        "--port",
+        str(port),
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    bus = Bus("ws", url=f"ws://127.0.0.1:{port}", actor="c1")
+    try:
+        await bus.start()
+        epoch = {"n": 1}
+
+        def epoch_get():
+            return epoch["n"]
+
+        logs = []
+        text = await play_turn(
+            bus,
+            _CastOnlyLlm({"n": 0}).stream([]),
+            1,
+            epoch_get,
+            play_pcm=None,
+            use_tts=False,
+            log_fn=logs.append,
+            default_skill="fireball",
+            allowed_skills=["fireball", "iron_claw", "spark"],
+        )
+        check("火球" in text, text)
+        actions = [m for m in bus.sent if m.get("type") == "action"]
+        casts = [m for m in actions if m["payload"].get("verb") == "cast"]
+        check(casts, actions)
+        check(casts[0]["payload"].get("skill") == "fireball", casts[0])
+        print("ok spoken 火球术 at charge=0 still casts fireball")
+    finally:
+        await bus.close()
+        stub.kill()
+        await stub.wait()
 
 
 def test_trainer_instinct_incoming_fireball():
@@ -2292,6 +2362,7 @@ async def main():
     test_trainer_args()
     test_mic_mute_during_tts()
     test_vad_pause_and_tts_echo()
+    await test_spoken_fireball_at_zero_charge()
     test_trainer_instinct_incoming_fireball()
     test_trainer_instinct_respects_charge_gate()
     test_watch_pid_exits_and_closes_mic()
