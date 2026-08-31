@@ -45,7 +45,10 @@ The driver completes hello, reads a 20 Hz `state`, sends `move` / `stop` / `char
 ## Scene
 
 1280x720 arena, top-left origin, +y down, pixels. Camera is 3/4 (the locked F bowl painting), not a flat top-down ColorRect.
-`c1` fire-fox at (200, 360), `e1` ice-wolf at (980, 360).
+`c1` fire-fox at (200, 360). `e1` is 岩龟 Boulder (rule-driven boss), not the fox trainer.
+Cave props in `state.payload.objects`: `cover-1`, `cover-2`, `water-1`, `stalactite-1`, `hidden-1`.
+`interact` is the only object verb. Boulder cycle and numbers: `docs/params.md`.
+Headless proof: `python3 tools/test_cave.py` (passes `--boss-ai`). Headless without that flag leaves Boulder idle so `tune_check.py` can still command `e1`.
 Feel numbers (move 200 px/s, burst 140 px, fireball 400 px/s, hop cap 120 px): `docs/params.md`.
 Arena floor loads `docs/design/arena/layout-f-bowl.jpg`.
 Windowed boot: poster `docs/design/boot/hey-kitsu.jpg` then C 环形 select; 出战 binds `hello.persona`. Headless skips boot.

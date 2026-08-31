@@ -351,8 +351,9 @@ Conventional values: `idle`, `intact`, `smashed`, `hidden`, `revealed`, `wet`, `
 Unknown `state` strings are ignored, not an `error`.
 
 The controller must treat object ids as opaque strings.
-v1 1v1 sends `objects: []`.
-The magma-cave ids below are **schema example rows**, not a live spawn in this version.
+The magma-cave room is the live v1 play space: every `state` snapshot lists those props in `objects[]`.
+The rows below are the schema plus the spawned ids.
+The game also spawns a second smashable boulder `cover-2` (`kind: "trigger"`), not shown in this sample array.
 
 ```json
 "objects": [
@@ -391,9 +392,11 @@ The magma-cave ids below are **schema example rows**, not a live spawn in this v
 ]
 ```
 
-Captain ids for that later cave: smashable cover (`cover-1`), one water puddle (`water-1`), one stalactite drop trigger (`stalactite-1`), one hidden item (`hidden-1`).
-`cover-1` is `kind: "trigger"` (interact smashes it).
-`stalactite-1` is also `kind: "trigger"` (overlap / world cue drops it).
+Captain ids: smashable cover (`cover-1`, plus live `cover-2`), one water puddle (`water-1`), one stalactite drop trigger (`stalactite-1`), one hidden item (`hidden-1`).
+`cover-1` / `cover-2` are `kind: "trigger"` (interact smashes; a Boulder charge that overlaps also smashes and self-stuns).
+`stalactite-1` is also `kind: "trigger"`.
+Interact drops it.
+Boulder entering its overhead x-column (not during a charge) also drops it.
 Distinguish them by `id`, not by a new `kind`.
 
 ## World events (`type: "world_event"`, v1.1)
@@ -743,8 +746,8 @@ Missing `target` → `bad_args`.
 Unknown `target` → `unknown_entity`.
 `interact` while `dead` → `dead`.
 `interact` while `stunned` or `resting` → `busy`.
-A v1 game that has not implemented this verb yet rejects it `unknown_verb`.
-That is allowed until the game lane lands `interact`.
+The game lane implements `interact`.
+Unknown `target` is `unknown_entity`.
 
 `interact` is not a skill.
 Skills stay `cast`.

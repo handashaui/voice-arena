@@ -105,6 +105,7 @@ func service_physics() -> void:
 	var items := _drain()
 	for item in items:
 		_dispatch(item["conn"], item["raw"])
+	_flush_world_events()
 	if Engine.get_physics_frames() % 3 == 0:
 		_broadcast_state()
 
@@ -260,6 +261,8 @@ func _on_hello(conn: Dictionary, msg: Dictionary) -> void:
 	})
 	_send(conn, hello_ok)
 	_send(conn, _envelope("state", _next_id(), world.export_state()))
+	if world.has_method("on_controller_bound"):
+		world.on_controller_bound(actor)
 
 
 func _steal(other: Dictionary) -> void:
@@ -300,15 +303,34 @@ func _on_speech(conn: Dictionary, msg: Dictionary) -> void:
 	world.apply_speech(payload)
 
 
+func _flush_world_events() -> void:
+	if world == null or not world.has_method("pop_world_events"):
+		return
+	if not _any_bound():
+		return
+	var evs: Array = world.pop_world_events()
+	if evs.is_empty():
+		return
+	for payload in evs:
+		var env := _envelope("world_event", _next_id(), payload)
+		_send_bound(env)
+
+
 func _broadcast_state() -> void:
-	var any := false
-	for c in _conns:
-		if str(c.get("actor", "")) != "":
-			any = true
-			break
-	if not any:
+	if not _any_bound():
 		return
 	var env := _envelope("state", _next_id(), world.export_state())
+	_send_bound(env)
+
+
+func _any_bound() -> bool:
+	for c in _conns:
+		if str(c.get("actor", "")) != "":
+			return true
+	return false
+
+
+func _send_bound(env: Dictionary) -> void:
 	for c in _conns:
 		if str(c.get("actor", "")) != "":
 			_send(c, env)

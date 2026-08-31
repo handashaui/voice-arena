@@ -4,8 +4,19 @@ const ARENA_W := 1280.0
 const ARENA_H := 720.0
 const ARENA := {"w": 1280, "h": 720, "origin": "top_left", "y_down": true, "unit": "px"}
 const ORIGIN_OFFSET := 32.0
-const VERBS := ["move", "stop", "charge", "rest", "cast"]
+const VERBS := ["move", "stop", "charge", "rest", "cast", "interact"]
 const DEFAULT_PERSONA := "fox"
+const BOSS_ID := "e1"
+const BOSS_HP := 400.0
+const BOSS_RADIUS := 36.0
+const BOSS_CHARGE_SPEED := 260.0
+const BOSS_CHARGE_SECS := 3.2
+const BOSS_CHARGE_DAMAGE := 18.0
+const BOSS_WARMUP_S := 0.6
+const BOSS_SHIELD_S := 5.0
+const BOSS_STUN_WINDOW_S := 2.5
+const BOSS_COVER_STUN_S := 3.0
+const BOSS_CMD_HOLD_S := 60.0
 const _CreatureGD := preload("res://creature.gd")
 const _ProjectileGD := preload("res://projectile.gd")
 const _BootFlowGD := preload("res://boot_flow.gd")
@@ -43,6 +54,17 @@ var _loco_demo := false
 var match_live := true
 var _boot: Node
 var _player_persona := DEFAULT_PERSONA
+var objects := {}
+var _object_order: Array = []
+var _world_events: Array = []
+var _tex_boss := {}
+var _any_bound := false
+var _growled := false
+var _boss_ai := true
+var _boss_phase := "idle"
+var _boss_phase_left := 0.0
+var _boss_hold := 0.0
+var _boss_under_sent := false
 
 
 func _ready() -> void:
@@ -53,7 +75,9 @@ func _ready() -> void:
 	_load_skills()
 	_load_personas()
 	_load_art()
+	_parse_boss_ai()
 	_spawn_creatures()
+	_spawn_cave_objects()
 	_parse_loco_demo()
 	bus = $Bus
 	bus.start(self)
@@ -72,6 +96,8 @@ func _physics_process(delta: float) -> void:
 		bus.service_physics()
 	_tick_windups(delta)
 	_tick_clashes()
+	_tick_boss(delta)
+	_tick_object_visuals()
 
 
 func _build_arena() -> void:
@@ -258,6 +284,7 @@ func _on_match_start(persona_id: String) -> void:
 	if _hud:
 		_hud.text = "va-bus v1  persona=%s" % pid
 	printerr("va-bus: match start persona=%s" % pid)
+	_try_open_match_cues()
 
 
 func _load_art() -> void:
@@ -285,6 +312,14 @@ func _load_art() -> void:
 	_tex_fireball = _load_tex(d.path_join("pixel-fireball.png"), Color(1.0, 0.45, 0.12))
 	_tex_tornado = _blob(Color(0.45, 0.78, 0.72), 64)
 	_tex_melee = _blob(Color(0.95, 0.75, 0.28), 32)
+	var shell := _boulder_tex()
+	_tex_boss = {
+		"idle": [shell],
+		"walk": [shell],
+		"charging": [shell],
+		"casting": [shell],
+		"dead": [shell],
+	}
 
 
 func _load_clip(d: String, stem: String, fallback: Texture2D) -> Array:
@@ -384,11 +419,10 @@ func _spawn_creatures() -> void:
 	if personas.has(DEFAULT_PERSONA):
 		c1.apply_persona(personas[DEFAULT_PERSONA], true)
 	var e1 := _CreatureGD.new()
-	e1.setup("e1", 1, Vector2(980, 360), Vector2.LEFT, _tex_enemy, false, Vector2(ARENA_W, ARENA_H), _chroma)
+	e1.setup(BOSS_ID, 1, Vector2(980, 360), Vector2.LEFT, _tex_boss, false, Vector2(ARENA_W, ARENA_H), _chroma, BOSS_RADIUS)
 	add_child(e1)
-	creatures["e1"] = e1
-	if personas.has(DEFAULT_PERSONA):
-		e1.apply_persona(personas[DEFAULT_PERSONA], true)
+	creatures[BOSS_ID] = e1
+	_setup_boulder(e1)
 
 
 func _build_hud() -> void:
@@ -478,7 +512,7 @@ func apply_action(payload: Dictionary, bound_actor: String) -> Dictionary:
 	if actor_id == "":
 		actor_id = bound_actor
 	if not VERBS.has(verb):
-		return _ack(false, verb, epoch, actor_id, "unknown_verb", "verb not in the five")
+		return _ack(false, verb, epoch, actor_id, "unknown_verb", "verb not in the six")
 	if not creatures.has(actor_id):
 		return _ack(false, verb, epoch, actor_id, "unknown_entity", "actor not in world")
 	var c = creatures[actor_id]
@@ -486,6 +520,8 @@ func apply_action(payload: Dictionary, bound_actor: String) -> Dictionary:
 		return _ack(false, verb, epoch, actor_id, "dead", "actor is dead")
 	if c.cstate == "stunned":
 		return _ack(false, verb, epoch, actor_id, "busy", "actor is stunned")
+	if actor_id == BOSS_ID:
+		_boss_hold = BOSS_CMD_HOLD_S
 	match verb:
 		"move":
 			return _verb_move(c, payload, epoch)
@@ -498,7 +534,9 @@ func apply_action(payload: Dictionary, bound_actor: String) -> Dictionary:
 			return _verb_rest(c, payload, epoch)
 		"cast":
 			return _verb_cast(c, payload, epoch)
-	return _ack(false, verb, epoch, actor_id, "unknown_verb", "verb not in the five")
+		"interact":
+			return _verb_interact(c, payload, epoch)
+	return _ack(false, verb, epoch, actor_id, "unknown_verb", "verb not in the six")
 
 
 func _verb_move(c, p: Dictionary, epoch: int) -> Dictionary:
@@ -717,7 +755,13 @@ func _first_enemy_near(c, radius: float):
 
 
 func on_dash_moved(c) -> void:
-	if not c.is_dashing() or c.dash_already_hit():
+	if not c.is_dashing():
+		return
+	if str(c.dash_skill()) == "boss_charge":
+		_boss_try_smash_covers(c)
+		if not c.is_dashing():
+			return
+	if c.dash_already_hit():
 		return
 	var other = _first_enemy_near(c, c.dash_radius())
 	if other == null:
@@ -734,6 +778,10 @@ func on_dash_ended(c) -> void:
 	elif skill == "dash_cut":
 		_melee_from_dash(c)
 		c.finish_dash(false)
+	elif skill == "boss_charge":
+		c.finish_dash(false)
+		if _boss_phase == "charge":
+			_boss_enter_shield()
 	else:
 		c.finish_dash(false)
 
@@ -748,6 +796,11 @@ func _resolve_dash_hit(c, other) -> void:
 	elif skill == "dash_cut":
 		_melee_from_dash(c)
 		c.finish_dash(false)
+	elif skill == "boss_charge":
+		other.take_hit(c.dash_damage(), kb)
+		c.finish_dash(false)
+		if _boss_phase == "charge":
+			_boss_enter_shield()
 	else:
 		other.take_hit(c.dash_damage(), kb)
 		c.finish_dash(false)
@@ -898,7 +951,425 @@ func export_state() -> Dictionary:
 			"state": "idle",
 			"size": [w["size"].x, w["size"].y],
 		})
-	return {"dt": _last_dt, "arena": ARENA.duplicate(), "entities": entities, "objects": []}
+	return {"dt": _last_dt, "arena": ARENA.duplicate(), "entities": entities, "objects": _export_objects()}
+
+
+func _verb_interact(c, p: Dictionary, epoch: int) -> Dictionary:
+	if c.cstate == "resting":
+		return _ack(false, "interact", epoch, c.eid, "busy", "actor is resting")
+	if not p.has("target") or str(p.get("target", "")).strip_edges() == "":
+		return _ack(false, "interact", epoch, c.eid, "bad_args", "target required")
+	var target := str(p["target"])
+	if not objects.has(target):
+		return _ack(false, "interact", epoch, c.eid, "unknown_entity", "interact.target not in world")
+	var intent := str(p.get("intent", "")).strip_edges().to_lower()
+	_apply_interact(c, objects[target], intent)
+	return _ack(true, "interact", epoch, c.eid, "", "")
+
+
+func _apply_interact(_actor, obj: Dictionary, intent: String) -> void:
+	var kind := str(obj.get("kind", ""))
+	var oid := str(obj.get("id", ""))
+	if kind == "hidden" or intent == "look":
+		if oid == "hidden-1" or kind == "hidden":
+			_reveal_object(obj)
+			return
+	if kind == "water" or intent in ["drink", "wet"]:
+		if kind == "water":
+			_wet_object(obj)
+			return
+	if oid.begins_with("cover-") or intent == "smash":
+		if str(obj.get("role", "")) == "cover" or oid.begins_with("cover-"):
+			_smash_cover(obj, true)
+			return
+	if oid == "stalactite-1" or intent in ["drop", "trigger"]:
+		_drop_stalactite()
+		return
+	if kind == "trigger":
+		if str(obj.get("role", "")) == "cover":
+			_smash_cover(obj, true)
+		elif oid == "stalactite-1":
+			_drop_stalactite()
+
+
+func _export_objects() -> Array:
+	var out: Array = []
+	for oid in _object_order:
+		if not objects.has(oid):
+			continue
+		var o: Dictionary = objects[oid]
+		var pos: Vector2 = o["pos"]
+		out.append({
+			"id": oid,
+			"kind": str(o.get("kind", "trigger")),
+			"pos": [pos.x, pos.y],
+			"radius": float(o.get("radius", 16.0)),
+			"state": str(o.get("state", "idle")),
+			"visible": bool(o.get("visible", true)),
+		})
+	return out
+
+
+func pop_world_events() -> Array:
+	var out: Array = _world_events.duplicate()
+	_world_events.clear()
+	return out
+
+
+func emit_world_event(kind: String, event: String, extra: Dictionary = {}) -> void:
+	var payload := extra.duplicate()
+	payload["kind"] = kind
+	payload["event"] = event
+	_world_events.append(payload)
+
+
+func on_controller_bound(_actor: String) -> void:
+	_any_bound = true
+	_try_open_match_cues()
+
+
+func _try_open_match_cues() -> void:
+	if _growled or not match_live or not _any_bound:
+		return
+	_growled = true
+	emit_world_event("creature_sense", "growl", {"actor": "c1", "source": BOSS_ID})
+	if _boss_ai:
+		_boss_phase = "warmup"
+		_boss_phase_left = BOSS_WARMUP_S
+
+
+func _parse_boss_ai() -> void:
+	var env := str(OS.get_environment("VA_BOSS_AI")).to_lower()
+	var forced := ""
+	if env in ["1", "true", "yes", "on"]:
+		forced = "on"
+	elif env in ["0", "false", "no", "off"]:
+		forced = "off"
+	for a in OS.get_cmdline_user_args():
+		var s := str(a)
+		if s == "--boss-ai":
+			forced = "on"
+		elif s == "--no-boss-ai":
+			forced = "off"
+	if forced == "on":
+		_boss_ai = true
+	elif forced == "off":
+		_boss_ai = false
+	elif DisplayServer.get_name() == "headless":
+		_boss_ai = false
+	else:
+		_boss_ai = true
+
+
+func _setup_boulder(c) -> void:
+	c.hp_max = BOSS_HP
+	c.hp = BOSS_HP
+	c.mp_max = 50.0
+	c.mp = 50.0
+	c.native_speed = 160.0
+	c.move_speed = 160.0
+	c.can_fly = false
+	c.can_jump = false
+	c.learned = ["fireball", "spark", "iron_claw"]
+	c.persona = ""
+	c.set_display_name("岩龟")
+
+
+func _boulder_tex() -> Texture2D:
+	var size := 64
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	var c := Vector2(size * 0.5, size * 0.52)
+	for y in size:
+		for x in size:
+			var p := Vector2(x + 0.5, y + 0.5)
+			var shell := Vector2((p.x - c.x) / 22.0, (p.y - c.y) / 16.0)
+			var col := Color(0, 0, 0, 0)
+			if shell.length() <= 1.0:
+				var t := clampf(1.0 - shell.length(), 0.0, 1.0)
+				col = Color(0.42 + t * 0.12, 0.30 + t * 0.06, 0.22, 1.0)
+				if abs(p.x - c.x) < 1.5 or abs(p.y - c.y) < 1.5:
+					col = Color(0.32, 0.24, 0.18, 1.0)
+			var head := Vector2((p.x - (c.x - 18.0)) / 7.0, (p.y - (c.y - 2.0)) / 6.0)
+			if head.length() <= 1.0:
+				col = Color(0.55, 0.40, 0.28, 1.0)
+			var leg1 := Vector2((p.x - (c.x - 10.0)) / 5.0, (p.y - (c.y + 14.0)) / 4.0)
+			var leg2 := Vector2((p.x - (c.x + 10.0)) / 5.0, (p.y - (c.y + 14.0)) / 4.0)
+			if leg1.length() <= 1.0 or leg2.length() <= 1.0:
+				col = Color(0.36, 0.26, 0.18, 1.0)
+			img.set_pixel(x, y, col)
+	return ImageTexture.create_from_image(img)
+
+
+func _spawn_cave_objects() -> void:
+	# cover-1 sits on the c1/e1 spawn lane so the opening charge smashes it.
+	# hidden-1 shares that rock until look reveals it.
+	# stalactite-1 hangs at the protocol ceiling point; the drop column is its x.
+	# water-1 is the south-west puddle on the F-bowl water.
+	var specs := [
+		{"id": "cover-1", "kind": "trigger", "role": "cover", "pos": Vector2(520, 360), "radius": 32.0, "state": "intact", "visible": true},
+		{"id": "cover-2", "kind": "trigger", "role": "cover", "pos": Vector2(700, 500), "radius": 32.0, "state": "intact", "visible": true},
+		{"id": "water-1", "kind": "water", "role": "water", "pos": Vector2(360, 540), "radius": 48.0, "state": "idle", "visible": true},
+		{"id": "stalactite-1", "kind": "trigger", "role": "stalactite", "pos": Vector2(880, 96), "radius": 40.0, "state": "idle", "visible": true},
+		{"id": "hidden-1", "kind": "hidden", "role": "fruit", "pos": Vector2(520, 360), "radius": 12.0, "state": "hidden", "visible": false},
+	]
+	_object_order = []
+	for spec in specs:
+		var o: Dictionary = spec.duplicate()
+		o["node"] = _make_object_node(o)
+		objects[str(o["id"])] = o
+		_object_order.append(str(o["id"]))
+
+
+func _make_object_node(o: Dictionary) -> Node2D:
+	var n := Node2D.new()
+	n.name = str(o["id"])
+	n.position = o["pos"]
+	n.z_index = int(o["pos"].y)
+	var kind := str(o.get("kind", ""))
+	var role := str(o.get("role", ""))
+	var r: float = float(o.get("radius", 16.0))
+	if kind == "water":
+		n.add_child(_oval_sprite(r * 2.2, r * 1.25, Color(0.22, 0.45, 0.72, 0.72)))
+	elif role == "cover":
+		n.add_child(_oval_sprite(r * 2.0, r * 1.55, Color(0.45, 0.40, 0.36, 0.95)))
+	elif role == "stalactite":
+		n.add_child(_triangle_sprite(r * 1.4, r * 2.2, Color(0.55, 0.48, 0.42, 0.95)))
+	elif kind == "hidden":
+		n.add_child(_oval_sprite(r * 2.0, r * 2.0, Color(0.90, 0.35, 0.22, 0.95)))
+	add_child(n)
+	n.visible = bool(o.get("visible", true))
+	return n
+
+
+func _oval_sprite(w: float, h: float, color: Color) -> Sprite2D:
+	var tw := maxi(8, int(ceil(w)))
+	var th := maxi(8, int(ceil(h)))
+	var img := Image.create(tw, th, false, Image.FORMAT_RGBA8)
+	var c := Vector2(tw * 0.5, th * 0.5)
+	for y in th:
+		for x in tw:
+			var p := Vector2((x + 0.5 - c.x) / (tw * 0.5), (y + 0.5 - c.y) / (th * 0.5))
+			if p.length() <= 1.0:
+				img.set_pixel(x, y, color)
+	var spr := Sprite2D.new()
+	spr.texture = ImageTexture.create_from_image(img)
+	spr.centered = true
+	return spr
+
+
+func _triangle_sprite(w: float, h: float, color: Color) -> Sprite2D:
+	var tw := maxi(8, int(ceil(w)))
+	var th := maxi(8, int(ceil(h)))
+	var img := Image.create(tw, th, false, Image.FORMAT_RGBA8)
+	for y in th:
+		var t := float(y) / float(maxi(1, th - 1))
+		var half := (1.0 - t) * tw * 0.5
+		for x in tw:
+			if abs(x + 0.5 - tw * 0.5) <= half:
+				img.set_pixel(x, y, color)
+	var spr := Sprite2D.new()
+	spr.texture = ImageTexture.create_from_image(img)
+	spr.centered = true
+	spr.offset = Vector2(0, h * 0.25)
+	return spr
+
+
+func _tick_object_visuals() -> void:
+	for oid in objects.keys():
+		var o: Dictionary = objects[oid]
+		var node: Node2D = o.get("node")
+		if node == null:
+			continue
+		node.visible = bool(o.get("visible", true))
+		if str(o.get("state", "")) == "smashed":
+			node.modulate = Color(0.55, 0.55, 0.55, 0.7)
+		elif str(o.get("state", "")) == "triggered":
+			node.modulate = Color(0.7, 0.7, 0.7, 0.35)
+
+
+func _smash_cover(obj: Dictionary, from_interact: bool) -> void:
+	if str(obj.get("state", "")) == "smashed":
+		return
+	obj["state"] = "smashed"
+	var pos: Vector2 = obj["pos"]
+	emit_world_event("object_changed", "smashed", {"object": str(obj["id"]), "pos": [pos.x, pos.y]})
+	var boss = creatures.get(BOSS_ID)
+	if boss == null:
+		return
+	var hit: bool = _overlaps_object(boss, obj)
+	if hit or (not from_interact and _boss_phase == "charge"):
+		if hit:
+			_stun_boss("cover")
+
+
+func _wet_object(obj: Dictionary) -> void:
+	obj["state"] = "wet"
+	var pos: Vector2 = obj["pos"]
+	emit_world_event("object_changed", "wet", {"object": str(obj["id"]), "pos": [pos.x, pos.y]})
+
+
+func _reveal_object(obj: Dictionary) -> void:
+	if bool(obj.get("visible", true)) and str(obj.get("state", "")) == "revealed":
+		return
+	obj["visible"] = true
+	obj["state"] = "revealed"
+	var pos: Vector2 = obj["pos"]
+	emit_world_event("object_changed", "revealed", {"object": str(obj["id"]), "pos": [pos.x, pos.y]})
+
+
+func _drop_stalactite() -> void:
+	if not objects.has("stalactite-1"):
+		return
+	var obj: Dictionary = objects["stalactite-1"]
+	if str(obj.get("state", "")) == "triggered":
+		return
+	obj["state"] = "triggered"
+	var pos: Vector2 = obj["pos"]
+	emit_world_event("object_changed", "triggered", {"object": "stalactite-1", "pos": [pos.x, pos.y]})
+	var boss = creatures.get(BOSS_ID)
+	if boss != null:
+		_stun_boss("stalactite")
+
+
+func _stun_boss(_why: String) -> void:
+	var boss = creatures.get(BOSS_ID)
+	if boss == null or boss.cstate == "dead":
+		return
+	boss.apply_stun(BOSS_COVER_STUN_S)
+	_boss_phase = "stunned"
+	_boss_phase_left = BOSS_COVER_STUN_S
+	emit_world_event("creature_sense", "boss_stunned", {"actor": BOSS_ID})
+
+
+func _overlaps_object(c, obj: Dictionary) -> bool:
+	var pos: Vector2 = obj["pos"]
+	var reach: float = float(obj.get("radius", 16.0)) + float(c.body_radius())
+	return c.position.distance_to(pos) <= reach
+
+
+func _in_water(c) -> bool:
+	if not objects.has("water-1"):
+		return false
+	return _overlaps_object(c, objects["water-1"])
+
+
+func _under_stalactite(c) -> bool:
+	if not objects.has("stalactite-1"):
+		return false
+	var obj: Dictionary = objects["stalactite-1"]
+	# Overhead drop column: x-aligned with the hanging rock, any floor y.
+	# Column is the hanging rock's radius, not body+radius (that reached spawn x=980).
+	return abs(c.position.x - float(obj["pos"].x)) <= float(obj.get("radius", 40.0))
+
+
+func _boss_try_smash_covers(c) -> void:
+	for oid in objects.keys():
+		var o: Dictionary = objects[oid]
+		if str(o.get("role", "")) != "cover":
+			continue
+		if str(o.get("state", "")) == "smashed":
+			continue
+		if _overlaps_object(c, o):
+			_smash_cover(o, false)
+			return
+
+
+func _tick_boss(delta: float) -> void:
+	var boss = creatures.get(BOSS_ID)
+	if boss == null:
+		return
+	var shielded: bool = _boss_phase == "shield" and not _in_water(boss) and str(boss.cstate) != "stunned"
+	boss.ignore_hits = shielded
+	boss.show_shield = shielded
+	if not _growled:
+		return
+	_tick_stalactite_sense(boss)
+	if _boss_phase != "charge" and not boss.is_dashing():
+		_try_stalactite_overlap_drop(boss)
+	if _boss_hold > 0.0:
+		_boss_hold -= delta
+		return
+	if not _boss_ai or not match_live:
+		return
+	if boss.cstate == "dead":
+		return
+	if _boss_phase == "stunned":
+		if boss.cstate != "stunned":
+			_boss_enter_shield()
+		return
+	if _boss_phase == "charge":
+		return
+	_boss_phase_left -= delta
+	if _boss_phase_left > 0.0:
+		return
+	if _boss_phase == "warmup" or _boss_phase == "stun_window":
+		_boss_start_charge()
+	elif _boss_phase == "shield":
+		_boss_enter_stun_window()
+
+
+func _tick_stalactite_sense(boss) -> void:
+	var under: bool = _under_stalactite(boss)
+	if under and not _boss_under_sent:
+		_boss_under_sent = true
+		var obj: Dictionary = objects["stalactite-1"]
+		var pos: Vector2 = obj["pos"]
+		emit_world_event("creature_sense", "boss_under_stalactite", {
+			"actor": BOSS_ID,
+			"object": "stalactite-1",
+			"pos": [pos.x, pos.y],
+		})
+	elif not under:
+		_boss_under_sent = false
+
+
+func _try_stalactite_overlap_drop(boss) -> void:
+	if not objects.has("stalactite-1"):
+		return
+	var obj: Dictionary = objects["stalactite-1"]
+	if str(obj.get("state", "")) == "triggered":
+		return
+	if _under_stalactite(boss):
+		_drop_stalactite()
+
+
+func _boss_start_charge() -> void:
+	var boss = creatures.get(BOSS_ID)
+	var prey = creatures.get("c1")
+	if boss == null or prey == null or boss.cstate == "dead":
+		return
+	var dir: Vector2 = prey.position - boss.position
+	if dir.length() <= 0.0001:
+		dir = Vector2.LEFT
+	dir = dir.normalized()
+	_boss_phase = "charge"
+	_boss_phase_left = BOSS_CHARGE_SECS
+	boss.start_dash(dir, BOSS_CHARGE_SPEED, BOSS_CHARGE_SECS, {
+		"skill": "boss_charge",
+		"damage": BOSS_CHARGE_DAMAGE,
+		"up_speed": 0.0,
+		"radius": boss.body_radius(),
+		"knockback": 90.0,
+		"range": boss.body_radius(),
+		"desc": {},
+	})
+	emit_world_event("creature_sense", "boss_charges", {"actor": BOSS_ID})
+
+
+func _boss_enter_shield() -> void:
+	var boss = creatures.get(BOSS_ID)
+	if boss and boss.cstate != "dead" and boss.cstate != "stunned":
+		boss.apply_stop()
+	_boss_phase = "shield"
+	_boss_phase_left = BOSS_SHIELD_S
+
+
+func _boss_enter_stun_window() -> void:
+	var boss = creatures.get(BOSS_ID)
+	if boss and boss.cstate != "dead" and boss.cstate != "stunned":
+		boss.apply_stop()
+	_boss_phase = "stun_window"
+	_boss_phase_left = BOSS_STUN_WINDOW_S
 
 
 func _ack(ok: bool, verb: String, epoch: int, actor: String, code: String, msg: String) -> Dictionary:

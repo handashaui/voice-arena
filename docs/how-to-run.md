@@ -98,7 +98,7 @@ First open imports the `game/` project (writes gitignored `game/.godot/`).
 
 ## Hand-drive the bus
 
-Proves handshake, 20 Hz `state`, the five verbs, spark / charged fireball / iron_claw / tornado, and speech without the voice lane:
+Proves handshake, 20 Hz `state`, the combat verbs, spark / charged fireball / iron_claw / tornado, and speech without the voice lane:
 
 ```
 .venv/bin/python tools/bus_drive.py stdio
@@ -114,7 +114,10 @@ Headless timing check against the real Godot arena:
 
 ```
 python3 tools/tune_check.py
+python3 tools/test_cave.py
 ```
+
+`test_cave.py` passes `--boss-ai` so 岩龟 Boulder actually charges. Headless without that flag leaves the boss idle.
 
 ## Controller
 
