@@ -42,6 +42,9 @@ Deps: `runtime/pyproject.toml` (same stack as UserSimulator, plus `sounddevice` 
 Gateway: `LITELLM_API_KEY`, or `ANTHROPIC_AUTH_TOKEN` from `~/.claude/settings.json`.
 Do not copy keys from other projects' `.env` files.
 
+Player-owned combos persist in `data/combos.json` (controller-only `combine` tool).
+Voice 「把火球和铁抓合成我的招」 writes a kit row; later `cast` of that id fires the two source skills.
+
 Contract tests (no game, no mic):
 
 ```

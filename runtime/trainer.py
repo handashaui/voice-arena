@@ -510,7 +510,7 @@ async def run(args):
     tools = [
         t
         for t in tools_for_persona(args.persona)
-        if (t.get("function") or {}).get("name") != "plan_when"
+        if (t.get("function") or {}).get("name") not in ("plan_when", "combine")
     ]
     llm = (
         FakeLlm()

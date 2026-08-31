@@ -11,9 +11,10 @@ from contextlib import aclosing
 from pathlib import Path
 
 from bus import ROOT, Bus, bind_tool_call, log
+from combo import COMBINE, ComboBook
 from llm import FakeLlm, Llm
 from plan import PLAN_WHEN, PendingPlan, fire_world_event
-from script import DEFAULT_PERSONA, Script, compact_world, persona_ids, tools_for_persona
+from script import DEFAULT_PERSONA, Script, compact_world, load_skills, persona_ids, tools_for_persona
 from stack import (
     DEFAULT_STACK,
     apply_cli_overrides,
@@ -153,10 +154,16 @@ async def play_turn(
     allowed_skills=None,
     tts_voice: str | None = None,
     plan: PendingPlan | None = None,
+    combos: ComboBook | None = None,
+    persona: str | None = None,
+    on_learn=None,
+    catalog: dict | None = None,
 ):
     """One LLM turn: content -> speech (+ TTS), tool_calls -> action. Epoch-gated.
 
     `plan_when` arms `plan` (one slot) instead of becoming a wire action.
+    `combine` writes a player-owned catalog row and is never a wire action.
+    `cast` of a combo id expands to the two source skills.
     """
     session = None
     started = None
@@ -209,18 +216,51 @@ async def play_turn(
                         else:
                             log_fn("plan_when dropped (bad args)")
                         continue
-                    payload = bind_tool_call(
-                        name,
-                        delta.get("arguments") or {},
-                        my_epoch,
-                        bus.actor,
-                        bus.actor_facing(),
-                        default_skill=default_skill,
-                        allowed_skills=allowed_skills,
-                    )
-                    if payload:
-                        await bus.send_action(payload)
-                        log_fn(f"action {payload.get('verb')} epoch={my_epoch}")
+                    if name == COMBINE:
+                        if combos is None:
+                            log_fn("combine dropped (no book)")
+                            continue
+                        row = combos.learn_from_tool(
+                            delta.get("arguments") or {},
+                            persona=persona or DEFAULT_PERSONA,
+                            kit=list(allowed_skills) if allowed_skills is not None else None,
+                            catalog=catalog if catalog is not None else load_skills(),
+                        )
+                        if row:
+                            log_fn(
+                                f"combine {row.get('id')} name={row.get('name')} "
+                                f"steps={'+'.join(row.get('steps') or [])}"
+                            )
+                            if on_learn is not None:
+                                on_learn(row)
+                        else:
+                            log_fn("combine dropped (bad args)")
+                        continue
+                    arg_sets = [delta.get("arguments") or {}]
+                    if name == "cast" and combos is not None:
+                        args = dict(arg_sets[0])
+                        skill = args.get("skill") or default_skill
+                        steps = combos.expand(skill, kit=allowed_skills)
+                        arg_sets = []
+                        for step in steps:
+                            one = dict(args)
+                            one["skill"] = step
+                            arg_sets.append(one)
+                        if len(steps) > 1:
+                            log_fn(f"combo {skill} -> {'+'.join(steps)}")
+                    for args in arg_sets:
+                        payload = bind_tool_call(
+                            name,
+                            args,
+                            my_epoch,
+                            bus.actor,
+                            bus.actor_facing(),
+                            default_skill=default_skill,
+                            allowed_skills=allowed_skills,
+                        )
+                        if payload:
+                            await bus.send_action(payload)
+                            log_fn(f"action {payload.get('verb')} epoch={my_epoch}")
         if session is not None:
             await started
             await session.finish()
@@ -291,8 +331,18 @@ async def run(args):
             await asyncio.sleep(0.15)
         bus = Bus("ws", url=url, actor=args.actor, persona=args.persona)
 
+    combos = ComboBook()
     script = Script(args.persona)
-    llm = FakeLlm() if args.fake_llm else Llm(tools=tools_for_persona(args.persona))
+    script.apply_combos(combos)
+
+    def persona_tools():
+        return tools_for_persona(
+            script.persona_id,
+            extra_skills=script.skill_ids,
+            extra_catalog=script.extra_catalog,
+        )
+
+    llm = FakeLlm() if args.fake_llm else Llm(tools=persona_tools())
     epoch = 0
     t0 = time.monotonic()
     mic = None
@@ -319,6 +369,11 @@ async def run(args):
         dropped = plan.replace_on_player_order()
         if dropped:
             log_fn(f"plan_when dropped ({reason}) was={dropped.get('event')}")
+
+    def on_learn(row):
+        script.learn(row.get("id"), row)
+        if not args.fake_llm:
+            llm._tools = persona_tools()
 
     async def on_world_event(payload):
         sent = await fire_world_event(
@@ -353,6 +408,9 @@ async def run(args):
             allowed_skills=script.skill_ids,
             tts_voice=tts_voice,
             plan=plan,
+            combos=combos,
+            persona=script.persona_id,
+            on_learn=on_learn,
         )
         if text:
             script.me_said(text)
@@ -410,9 +468,10 @@ async def run(args):
                 return
             log_fn(f"persona {script.persona_id} -> {pid}")
             script = Script(pid)
+            script.apply_combos(combos)
             if not args.fake_llm:
                 await llm.aclose()
-                llm = Llm(tools=tools_for_persona(pid))
+                llm = Llm(tools=persona_tools())
             if not args.no_tts:
                 tts_voice = voice_key_for_persona(pid)
 

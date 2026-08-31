@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT / "runtime"))
 
 from asr import Asr, MODEL as ASR_MODEL, URL as ASR_URL
 from bus import Bus, bind_tool_call
+from combo import COMBINE, ComboBook, combo_id_for, parse_combine, resolve_skill_id
 from llm import FakeLlm, Llm, MODEL as LLM_MODEL, BASE_URL as LLM_BASE
 from loop import parse_args, play_turn
 from plan import PLAN_WHEN, PendingPlan, fire_world_event, parse_plan_when
@@ -60,7 +61,7 @@ def free_port() -> int:
 
 
 COMBAT_TOOLS = ["move", "stop", "charge", "rest", "cast"]
-TOOL_NAMES = COMBAT_TOOLS + ["interact", "plan_when"]
+TOOL_NAMES = COMBAT_TOOLS + ["interact", "plan_when", "combine"]
 OBJECT_KINDS = ("water", "trigger", "hidden")
 OBJECT_EVENTS = ("smashed", "revealed", "wet", "triggered")
 SENSE_EVENTS = (
@@ -82,7 +83,8 @@ def test_tools_json():
         check(verb in names, f"tools.json missing {verb}")
     check(names.count("interact") == 1, names)
     check(names.count("plan_when") == 1, names)
-    for extra in ("drink", "smash", "look", "comfort", "wait", "dodge", "wait_for"):
+    check(names.count("combine") == 1, names)
+    for extra in ("drink", "smash", "look", "comfort", "wait", "dodge", "wait_for", "fuse", "learn", "craft"):
         check(extra not in names, f"extra verb {extra}")
     by_name = {t["function"]["name"]: t["function"] for t in tools}
     cast = by_name["cast"]
@@ -114,6 +116,12 @@ def test_tools_json():
     required = plan_when["parameters"].get("required") or []
     check("event" in required and "actions" in required, required)
     check("不要拆成 wait" in plan_when["description"], plan_when["description"])
+    combine = by_name["combine"]
+    cprops = combine["parameters"]["properties"]
+    check("a" in cprops and "b" in cprops, cprops)
+    required_c = combine["parameters"].get("required") or []
+    check("a" in required_c and "b" in required_c, required_c)
+    check("火球" in combine["description"] or "fireball" in combine["description"], combine["description"])
     print("ok tools.json")
 
 
@@ -209,6 +217,8 @@ def test_persona_library():
         check("boss_stunned" in sys_prompt, sys_prompt)
         check("没有超时" in sys_prompt, sys_prompt)
         check("不要自己 plan_when" in sys_prompt, sys_prompt)
+        check("combine" in sys_prompt, sys_prompt)
+        check("不要自己 combine" in sys_prompt, sys_prompt)
     print("ok persona library")
 
 
@@ -256,6 +266,17 @@ def test_bind():
         )
         is None,
         "plan_when is not a wire verb",
+    )
+    check(
+        bind_tool_call(
+            "combine",
+            {"a": "fireball", "b": "iron_claw", "name": "我的招"},
+            2,
+            "c1",
+            facing,
+        )
+        is None,
+        "combine is not a wire verb",
     )
 
     dropped = bind_tool_call(
@@ -970,6 +991,8 @@ def test_v11_protocol_samples():
         "boss_under_stalactite",
         "boss_stunned",
         "plan_when",
+        "combine",
+        "data/combos.json",
         *CAVE_OBJECT_IDS,
     ):
         check(needle in proto, f"protocol.md missing {needle}")
@@ -1501,6 +1524,189 @@ async def test_plan_when_replaced_by_new_player_order():
         await stub.wait()
 
 
+def test_combine_parse_and_persist():
+    catalog = load_skills()
+    kit = ["fireball", "iron_claw", "spark"]
+    parsed = parse_combine({"a": "fireball", "b": "iron_claw", "name": "我的招"})
+    check(parsed == {"a": "fireball", "b": "iron_claw", "name": "我的招"}, parsed)
+    nested = parse_combine({"skill_a": "火球术", "skill_b": "铁抓"})
+    check(nested["a"] == "火球术" and nested["b"] == "铁抓", nested)
+    check(parse_combine({"a": "fireball"}) is None, "b required")
+    check(resolve_skill_id("火球术", catalog, kit) == "fireball", "cn name")
+    check(resolve_skill_id("铁抓", catalog, kit) == "iron_claw", "cn short")
+    check(resolve_skill_id("tornado", catalog, kit) is None, "unlearned")
+    check(combo_id_for("fireball", "iron_claw") == "combo_fireball_iron_claw", "stable id")
+
+    with tempfile.TemporaryDirectory() as td:
+        path = Path(td) / "combos.json"
+        book = ComboBook(path)
+        row = book.learn_from_tool(
+            {"a": "火球术", "b": "铁抓", "name": "我的招"},
+            persona="fox",
+            kit=kit,
+            catalog=catalog,
+        )
+        check(row is not None, "learn fireball+iron_claw")
+        sid = row["id"]
+        check(sid == "combo_fireball_iron_claw", sid)
+        check(sid in book.catalog(), book.catalog().keys())
+        check(row["steps"] == ["fireball", "iron_claw"], row)
+        check(row["kind"] == "sequence", row)
+        check(row["name"] == "我的招", row)
+        check(float(row["damage"]) == 32, row)
+        check(book.expand(sid, kit=kit + [sid]) == ["fireball", "iron_claw"], book.expand(sid))
+        check(book.expand("fireball") == ["fireball"], "passthrough")
+        check(path.is_file(), path)
+        kit2 = list(kit)
+        script = Script("fox")
+        script.apply_combos(book)
+        check(sid in script.skill_ids, script.skill_ids)
+        tools = tools_for_persona("fox", extra_skills=script.skill_ids, extra_catalog=script.extra_catalog)
+        cast = [t for t in tools if t["function"]["name"] == "cast"][0]["function"]
+        enum = (cast["parameters"]["properties"].get("skill") or {}).get("enum")
+        check(sid in enum, enum)
+
+        restarted = ComboBook(path)
+        check(sid in restarted.rows, restarted.rows)
+        check(restarted.rows[sid]["steps"] == ["fireball", "iron_claw"], restarted.rows[sid])
+        check(restarted.rows[sid]["name"] == "我的招", restarted.rows[sid])
+
+        denied = book.learn_from_tool(
+            {"a": "tornado", "b": "gust"},
+            persona="fox",
+            kit=kit,
+            catalog=catalog,
+        )
+        check(denied is None, "cannot combine unlearned skills")
+        same = book.learn_from_tool(
+            {"a": "fireball", "b": "fireball"},
+            persona="fox",
+            kit=kit,
+            catalog=catalog,
+        )
+        check(same is None, "reject identical pair")
+        check(kit2 == kit, "learn must not mutate caller kit")
+    print("ok combine parse + persist")
+
+
+class _CombineLlm:
+    async def stream(self, messages):
+        yield "好，这招算你的了。"
+        yield {
+            "name": COMBINE,
+            "arguments": {"a": "fireball", "b": "iron_claw", "name": "我的招"},
+        }
+
+    async def aclose(self):
+        return
+
+
+class _CastComboLlm:
+    async def stream(self, messages):
+        yield "看我的招！"
+        yield {
+            "name": "cast",
+            "arguments": {"skill": "combo_fireball_iron_claw", "dx": 1.0, "dy": 0.0},
+        }
+
+    async def aclose(self):
+        return
+
+
+async def test_combine_then_cast_sequence():
+    port = free_port()
+    stub = await asyncio.create_subprocess_exec(
+        sys.executable,
+        str(ROOT / "tools" / "stub_bus.py"),
+        "--ws",
+        "--port",
+        str(port),
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    bus = Bus("ws", url=f"ws://127.0.0.1:{port}", actor="c1")
+    with tempfile.TemporaryDirectory() as td:
+        path = Path(td) / "combos.json"
+        book = ComboBook(path)
+        kit = ["fireball", "iron_claw", "spark"]
+        learned = []
+
+        def on_learn(row):
+            learned.append(row["id"])
+            if row["id"] not in kit:
+                kit.append(row["id"])
+
+        epoch = {"n": 1}
+
+        def epoch_get():
+            return epoch["n"]
+
+        try:
+            await bus.start()
+            logs = []
+            text = await play_turn(
+                bus,
+                _CombineLlm().stream([]),
+                1,
+                epoch_get,
+                None,
+                False,
+                logs.append,
+                allowed_skills=kit,
+                combos=book,
+                persona="fox",
+                on_learn=on_learn,
+                catalog=load_skills(),
+            )
+            check("招" in text, text)
+            check(COMBINE not in _action_verbs(bus), _action_verbs(bus))
+            check("combo_fireball_iron_claw" in kit, kit)
+            check(learned == ["combo_fireball_iron_claw"], learned)
+            check(any("combine combo_fireball_iron_claw" in m for m in logs), logs)
+            check(book.get("combo_fireball_iron_claw")["steps"] == ["fireball", "iron_claw"], book.rows)
+
+            restarted = ComboBook(path)
+            epoch["n"] = 2
+            n_cast = len(
+                [
+                    m
+                    for m in bus.sent
+                    if m.get("type") == "action" and m["payload"].get("verb") == "cast"
+                ]
+            )
+            await play_turn(
+                bus,
+                _CastComboLlm().stream([]),
+                2,
+                epoch_get,
+                None,
+                False,
+                logs.append,
+                allowed_skills=kit,
+                combos=restarted,
+                persona="fox",
+                catalog=load_skills(),
+            )
+            casts = [
+                m["payload"].get("skill")
+                for m in bus.sent
+                if m.get("type") == "action" and m["payload"].get("verb") == "cast"
+            ]
+            check(len(casts) == n_cast + 2, casts)
+            check(casts[-2:] == ["fireball", "iron_claw"], casts)
+            check("combo_fireball_iron_claw" not in casts, casts)
+            check(any("combo combo_fireball_iron_claw -> fireball+iron_claw" in m for m in logs), logs)
+            await asyncio.sleep(0.2)
+            acks = [m for m in bus.take_inbox() if m.get("type") == "ack"]
+            cast_acks = [m for m in acks if m.get("payload", {}).get("verb") == "cast"]
+            check(len(cast_acks) >= 2, acks)
+            check(all(m["payload"].get("ok") is True for m in cast_acks), cast_acks)
+            print("ok combine then cast sequence (survives reload)")
+        finally:
+            await bus.close()
+            stub.kill()
+            await stub.wait()
+
+
 async def main():
     test_tools_json()
     test_v11_protocol_samples()
@@ -1508,6 +1714,7 @@ async def main():
     test_stacks()
     test_bind()
     test_plan_when_parse_and_slot()
+    test_combine_parse_and_persist()
     test_compact_world()
     test_persona_flag()
     test_trainer_args()
@@ -1525,6 +1732,7 @@ async def main():
     await test_plan_when_fires_without_second_llm()
     await test_plan_when_survives_later_epoch()
     await test_plan_when_replaced_by_new_player_order()
+    await test_combine_then_cast_sequence()
     await test_trainer_e1_tick_jsonl()
     await test_trainer_cli_once_stub()
     print("all tests passed")
