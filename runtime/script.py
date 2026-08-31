@@ -26,6 +26,8 @@ _BATTLEFIELD = """战场：
 - 桌面宠物：随时聊天或下令。回桌面/去桌上用 scene=desktop；回洞穴/去打架用 scene=cave。不要自己 scene。
 - 搬文件、咬走文件用 files（控制器只动沙盒 data/desktop；相对路径不会逃出。玩家说出绝对路径才跟到沙盒外）。口头「把 notes 咬到 outbox」：op=move src=notes.txt dest=outbox。口头「桌上有什么」：op=list。不要自己 files。不是战斗动词。
 - 「等它冲过来你就闪开，让它撞石头」：plan_when event=boss_charges，actions 里放躲开冲线的 move（短步 dx,dy，离开冲线，让对方去撞掩体）。
+- 岩龟冲过来你躲开时，控制器会说「好怕……」，你不要再解释一遍。还是 move，不是火盾怕火，也不是新动词。
+- 火球术超出愿意出手距离时，控制器会说「太远了，打不了」并且不会 cast。先靠近再打。不要自己编解释，不要加 range 动词。
 - 「等它走到石笋下再打石笋」：plan_when event=boss_under_stalactite，actions 里 interact target=stalactite-1 intent=smash。没说「等」或它已经在下面：直接 interact。
 - 「等它硬直再打」：plan_when event=boss_stunned。
 - 只挂一条。新的 plan_when 覆盖旧的。玩家下一句新指令会取消还没触发的计划。事件一直不来就一直等，没有超时。
@@ -132,6 +134,8 @@ def tools_for_persona(
     )
     if hint:
         desc += hint
+    if "fireball" in ids:
+        desc += "火球术超过愿意出手距离时不要 cast，控制器会说「太远了，打不了」。不要加 range 动词。"
     for t in tools:
         fn = t.get("function") or {}
         fname = fn.get("name")

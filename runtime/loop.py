@@ -24,6 +24,8 @@ from files import FILES, apply_files
 from llm import FakeLlm, Llm
 from memory import CompanionMemory, handle_match_event
 from plan import PLAN_WHEN, PendingPlan, fire_world_event
+from reach import TOO_FAR, ReachGate
+from scared import SCARED, ChargeGate, bark_if_dodge
 from script import DEFAULT_PERSONA, Script, compact_world, load_skills, persona_ids, tools_for_persona
 from stack import (
     DEFAULT_STACK,
@@ -169,6 +171,8 @@ async def play_turn(
     on_learn=None,
     catalog: dict | None = None,
     fear: FearGate | None = None,
+    charge: ChargeGate | None = None,
+    reach: ReachGate | None = None,
 ):
     """One LLM turn: content -> speech (+ TTS), tool_calls -> action. Epoch-gated.
 
@@ -178,9 +182,13 @@ async def play_turn(
     is followed by `scene` (desktop, pose=grab on move).
     `cast` of a combo id expands to the two source skills.
     While `fear.afraid`, a `move` that walks into the fire is dropped.
+    A charge dodge still `move`s and may `speech` 「好怕……」.
+    A doomed fireball `cast` is dropped and may `speech` 「太远了，打不了」.
     """
     session = None
     started = None
+    if reach is not None:
+        reach.reset_turn()
     if use_tts:
         from tts import TtsSession
         session = TtsSession(tts_voice)
@@ -306,9 +314,22 @@ async def play_turn(
                                 log_fn("fear blocked forward move")
                                 continue
                             payload = kept
+                        if payload and reach is not None:
+                            cat = dict(load_skills())
+                            if catalog:
+                                cat.update(catalog)
+                            if reach.blocks(payload, bus.latest_state, catalog=cat):
+                                log_fn("reach blocked doomed cast")
+                                line = reach.note_speech()
+                                if line:
+                                    await bus.send_speech(line, my_epoch)
+                                continue
                         if payload:
                             await bus.send_action(payload)
                             log_fn(f"action {payload.get('verb')} epoch={my_epoch}")
+                            if charge is not None and charge.note_dodge(payload, bus.latest_state):
+                                await bus.send_speech(SCARED, my_epoch)
+                                log_fn("charge scared")
         if session is not None:
             await started
             await session.finish()
@@ -400,6 +421,8 @@ async def run(args):
     stop = asyncio.Event()
     plan = PendingPlan()
     fear = FearGate(args.persona)
+    charge = ChargeGate(args.persona)
+    reach = ReachGate()
     if not args.no_tts:
         from tts import voice_key_for_persona
         if args.voice:
@@ -453,7 +476,7 @@ async def run(args):
                         await play_pcm(pcm)
             await producer
         except Exception as e:
-            log_fn(f"fear tts: {e}")
+            log_fn(f"flavor tts: {e}")
         finally:
             if producer is not None:
                 producer.cancel()
@@ -488,6 +511,8 @@ async def run(args):
             log_fn,
             tts_voice=tts_voice,
             fear=fear,
+            charge=charge,
+            reach=reach,
         )
 
     async def on_world_event(payload):
@@ -501,6 +526,9 @@ async def run(args):
         )
         for item in sent:
             log_fn(f"action {item.get('verb')} epoch={epoch_get()} (plan_when)")
+        if await bark_if_dodge(bus, charge, payload, sent, epoch_get()):
+            log_fn("charge scared")
+            await flavor_tts(SCARED)
         if fear.observe_world_event(payload):
             log_fn("fear on")
             await react_fear()
@@ -516,6 +544,7 @@ async def run(args):
             log_fn(f"memory fights={row.get('fights')} bond={row.get('bond')}")
 
     async def on_state(payload):
+        charge.observe_state(payload)
         if fear.observe_state(payload):
             log_fn("fear on (state)")
             await react_fear()
@@ -536,6 +565,8 @@ async def run(args):
     async def reply(my_epoch: int, user_text: str):
         drop_plan("new player order")
         memory.note_order(user_text)
+        charge.note_order(user_text)
+        charge.observe_state(bus.latest_state)
         fear.observe_state(bus.latest_state)
         if fear.applies() and fear.afraid and is_comfort(user_text):
             sent = await comfort_follow(bus, fear, my_epoch)
@@ -573,10 +604,20 @@ async def run(args):
             persona=script.persona_id,
             on_learn=on_learn,
             fear=fear,
+            charge=charge,
+            reach=reach,
         )
+        scared_line = charge.pop_line()
+        far_line = reach.pop_line()
         if text:
             script.me_said(text)
             log_fn(f"me: {text}")
+        if scared_line:
+            script.me_said(scared_line)
+            await flavor_tts(scared_line)
+        if far_line:
+            script.me_said(far_line)
+            await flavor_tts(far_line)
 
     def report_reply_error(task: asyncio.Task):
         if task.cancelled():
@@ -633,6 +674,7 @@ async def run(args):
             script.apply_combos(combos)
             script.apply_memory(memory)
             fear.set_persona(pid)
+            charge.set_persona(pid)
             if not args.fake_llm:
                 await llm.aclose()
                 llm = Llm(tools=persona_tools())

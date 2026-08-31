@@ -62,7 +62,7 @@
     "type": "function",
     "function": {
       "name": "cast",
-      "description": "释放技能。skill 为目录 id：fireball 火球术（重弹，不需蓄力即可放出，蓄力只加伤害），spark 火花（轻弹，无需蓄力），iron_claw 铁抓（近战），eagle_strike 飞鹰出击（冲刺 3 秒，命中或结束时向上踢），tornado 龙卷风（大范围慢弹，需蓄力），gust 劲风（中弹，可与火球对消），flurry 连斩（近战多段），dash_cut 影袭（短冲后近战），dart 飞刃（轻弹）。玩家说「火球术」就立刻 cast fireball，不要改成 spark，也不要先 charge。用 dx,dy 瞄准方向，或用 tx,ty 瞄准点。没给瞄准则朝当前 facing。无形容词时用目录默认；说「全力」「大的」「全力一击」时提高 speed、damage、radius，并提高 windup（出手更慢）。怎么组合由玩家说，不要自己编连招。",
+      "description": "释放技能。skill 为目录 id：fireball 火球术（重弹，不需蓄力即可放出，蓄力只加伤害），spark 火花（轻弹，无需蓄力），iron_claw 铁抓（近战），eagle_strike 飞鹰出击（冲刺 3 秒，命中或结束时向上踢），tornado 龙卷风（大范围慢弹，需蓄力），gust 劲风（中弹，可与火球对消），flurry 连斩（近战多段），dash_cut 影袭（短冲后近战），dart 飞刃（轻弹）。玩家说「火球术」就立刻 cast fireball，不要改成 spark，也不要先 charge。用 dx,dy 瞄准方向，或用 tx,ty 瞄准点。没给瞄准则朝当前 facing。无形容词时用目录默认；说「全力」「大的」「全力一击」时提高 speed、damage、radius，并提高 windup（出手更慢）。怎么组合由玩家说，不要自己编连招。火球术超过愿意出手距离时不要 cast，控制器会说「太远了，打不了」。不要加 range 动词。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -101,7 +101,7 @@
     "type": "function",
     "function": {
       "name": "plan_when",
-      "description": "等某个 world_event 再执行后续动作。event 是 payload.event 令牌，不是新的战斗动词。岩浆洞演示：「等它冲过来你就闪开」用 event=boss_charges，actions 里放躲开冲线的 move（短步 dx,dy，让它去撞石头）；「等它走到石笋下再打」用 event=boss_under_stalactite，actions 里 interact target=stalactite-1 intent=smash；「等它硬直」用 event=boss_stunned。没说「等」或时机已经到了就直接 move/interact/cast，不要 plan_when。不要拆成 wait/dodge。同一时间只挂一条计划；再调一次会覆盖还没触发的那条。玩家下一句新指令会取消还没触发的计划。事件一直不来就一直等，没有超时。事件到了由控制器立刻执行，不要再问模型，也不要从聊天里猜。",
+      "description": "等某个 world_event 再执行后续动作。event 是 payload.event 令牌，不是新的战斗动词。岩浆洞演示：「等它冲过来你就闪开」用 event=boss_charges，actions 里放躲开冲线的 move（短步 dx,dy，让它去撞石头）；「等它走到石笋下再打」用 event=boss_under_stalactite，actions 里 interact target=stalactite-1 intent=smash；「等它硬直」用 event=boss_stunned。没说「等」或时机已经到了就直接 move/interact/cast，不要 plan_when。不要拆成 wait/dodge。躲开冲线时控制器会说「好怕……」，不要再解释。同一时间只挂一条计划；再调一次会覆盖还没触发的那条。玩家下一句新指令会取消还没触发的计划。事件一直不来就一直等，没有超时。事件到了由控制器立刻执行，不要再问模型，也不要从聊天里猜。",
       "parameters": {
         "type": "object",
         "properties": {
