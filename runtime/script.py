@@ -249,13 +249,18 @@ class Script:
         self.skill_ids = [str(s) for s in (self.row.get("skills") or [])]
         self.default_skill = self.skill_ids[0] if self.skill_ids else "fireball"
         self.extra_catalog: dict = {}
+        self.memory_block = ""
         self.system = self._compose()
         self._history: list[dict] = []
 
     def _compose(self) -> str:
         catalog = load_skills()
         catalog.update(self.extra_catalog)
-        return compose_system(self.row, catalog, skill_ids=self.skill_ids)
+        body = compose_system(self.row, catalog, skill_ids=self.skill_ids)
+        block = (self.memory_block or "").strip()
+        if block:
+            return f"{body.rstrip()}\n\n{block}\n"
+        return body
 
     def learn(self, skill_id: str, row: dict | None = None):
         sid = str(skill_id or "")
@@ -271,6 +276,11 @@ class Script:
         persona = self.persona_id
         for row in book.for_persona(persona):
             self.learn(row.get("id"), row)
+
+    def apply_memory(self, book) -> None:
+        """Inject the durable 羁绊 block. Empty book / no fights → no extra text."""
+        self.memory_block = book.prompt_block(self.persona_id) if book is not None else ""
+        self.system = self._compose()
 
     def player_said(self, text: str, world: str):
         content = f"【战场】\n{world}\n【指令】{text}"

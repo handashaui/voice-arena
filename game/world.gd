@@ -60,6 +60,7 @@ var _world_events: Array = []
 var _tex_boss := {}
 var _any_bound := false
 var _growled := false
+var _match_over := false
 var _boss_ai := true
 var _boss_phase := "idle"
 var _boss_phase_left := 0.0
@@ -281,6 +282,7 @@ func _on_match_start(persona_id: String) -> void:
 	_player_persona = pid
 	bind_persona("c1", pid)
 	match_live = true
+	_match_over = false
 	if _hud:
 		_hud.text = "va-bus v1  persona=%s" % pid
 	printerr("va-bus: match start persona=%s" % pid)
@@ -1021,6 +1023,23 @@ func emit_world_event(kind: String, event: String, extra: Dictionary = {}) -> vo
 	payload["kind"] = kind
 	payload["event"] = event
 	_world_events.append(payload)
+
+
+func on_creature_down(c) -> void:
+	if _match_over or c == null:
+		return
+	var eid := str(c.eid)
+	if eid != "c1" and eid != BOSS_ID:
+		return
+	_match_over = true
+	var winner := BOSS_ID if eid == "c1" else "c1"
+	emit_world_event("creature_sense", "match_over", {"actor": eid, "source": winner})
+	var row: Dictionary = personas.get(_player_persona, {})
+	var nm := str(row.get("display_name", row.get("name", "Kitsu")))
+	if nm == "":
+		nm = "Kitsu"
+	set_hud("%s remembers · 羁绊 +1" % nm)
+	printerr("va-bus: match_over actor=%s winner=%s" % [eid, winner])
 
 
 func on_controller_bound(_actor: String) -> void:

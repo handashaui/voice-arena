@@ -14,10 +14,12 @@ New playable characters are rows in `personas.json`. The controller selects one 
 Object use is one `interact` tool/verb, never a family of `drink` / `smash` / `look` / `comfort`.
 Delayed orders are one controller-only tool: `plan_when`. Never a family of `wait` / `dodge` verbs.
 Player-owned combos are one controller-only tool: `combine`. Never a family of `fuse` / `learn` / `craft` verbs. The new skill is a catalog row; `cast` stays the only skill verb.
+Fox/Kitsu fire-fear is one controller flag (`runtime/fear.py`). Never a `comfort` verb.
+Companion memory is controller-only (`data/memory.json`). Never a family of `remember` / `recall` / `bond` verbs. After `world_event` `match_over`, the controller inspects player orders plus the outcome and injects a short 羁绊 block into the persona prompt.
 
 Envelope `v` stays integer `1`.
 Receivers still reject any other `v`.
-The additive surface on that same integer is documented as **v1.1**: `state.payload.objects[]`, `type: "world_event"`, `interact`, and controller-only `combine`.
+The additive surface on that same integer is documented as **v1.1**: `state.payload.objects[]`, `type: "world_event"`, `interact`, controller-only `combine`, fox fire-fear, `match_over`, and companion memory.
 Unknown fields stay ignored, so a receiver that does not yet read these still accepts the rest of the envelope.
 Do not bump `v` for this surface.
 
@@ -497,6 +499,7 @@ The pending-plan slot matches `payload.event` (or `payload.kind` plus `payload.e
 | `boss_charges` | Boss started a charge |
 | `boss_under_stalactite` | Boss is under the drop trigger |
 | `boss_stunned` | Boss entered stunned |
+| `match_over` | A creature in the match dropped (`c1` or `e1`). `actor` is who fell. `source` is the other id. One-shot per match. Not a skill verb. |
 
 ```json
 {
@@ -558,8 +561,20 @@ The pending-plan slot matches `payload.event` (or `payload.kind` plus `payload.e
 }
 ```
 
+```json
+{
+  "kind": "creature_sense",
+  "event": "match_over",
+  "actor": "e1",
+  "source": "c1"
+}
+```
+
 Do not encode these cues as chat for the controller to scrape.
 `speech` stays flavor text.
+The player controller also treats `match_over` as the end of this arena match: it inspects the spoken orders plus who dropped, writes `data/memory.json`, and injects a short memory block into the next persona prompt.
+That file is inspect-then-update (one slot per persona, last few fights), not an unbounded log.
+Do not add `remember` / `recall` / `bond` tools or verbs.
 
 ## Control actions (`type: "action"`)
 
@@ -825,6 +840,7 @@ Do not add `fireball` as a tool.
 Do not add `drink` / `smash` / `look` / `comfort` as tools or verbs.
 Do not add `wait` / `dodge` / `wait_for` as tools or verbs.
 Do not add `fuse` / `learn` / `craft` as tools or verbs.
+Do not add `remember` / `recall` / `bond` as tools or verbs.
 
 The LLM tool argument names for combat and `interact` are a thin mapping onto the wire `action` payload.
 They are not a second protocol.
@@ -867,6 +883,13 @@ Controller mapping from a tool_call to a wire `action`:
     The controller then sends `move` toward `water-1` (object pos, else the protocol example `[360, 540]`) and an optional brave bark.
     Do not add a `comfort` tool.
     Owl and weasel do not take this flag.
+14. Companion memory is not a tool_call.
+    On `world_event` `match_over` (or a state snapshot where `c1` / `e1` has just dropped), the controller inspects the player's orders from this match plus hp/outcome.
+    It writes one persona slot to `data/memory.json` (`fights`, `bond`, `last`, bounded `recent`).
+    The next LLM system prompt includes that short 羁绊 block so the companion can recall a prior order or shared moment.
+    More fights raise `bond` (`相识` → `默契` → `羁绊`).
+    After the write, the controller may `speech` one short recall line (visible in the arena bubble).
+    Survives controller restart because the file is reloaded on boot.
 
 The runtime advertises only the bound persona's skill ids on the `cast` tool.
 Do not add one LLM tool per skill.
@@ -1054,8 +1077,11 @@ A controller implementation is conformant if it:
    `plan_when` is controller-only: it arms the pending-plan slot and is never a wire `action`.
    `combine` is controller-only: it persists a kit row to `data/combos.json` and is never a wire `action`.
    `cast` of that new id expands to the two source `cast`s.
+   Fox fire-fear is one controller flag (`runtime/fear.py`), not a `comfort` verb.
+   Companion memory is controller-only: `match_over` inspects-then-updates `data/memory.json` and injects a short block into the persona prompt. Never a wire `action`.
 3. Sends `speech` for LLM content on the same bus.
 4. Drops stale-epoch sends.
 5. Reads state without blocking the VAD/ASR loop.
 6. Reconnects the WS path without human input.
 7. Consumes `world_event` with one pending-plan slot: matching `payload.event` fires the stored actions with no extra LLM turn. Unknown other types stay ignored.
+   `match_over` also closes the fight into companion memory.

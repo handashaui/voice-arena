@@ -9,4 +9,6 @@ game/.godot/
 data/battles/*.jsonl
 data/combos.json
 data/combos.json.tmp
+data/memory.json
+data/memory.json.tmp
 docs/voices/.audition/

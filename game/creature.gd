@@ -547,6 +547,9 @@ func _die() -> void:
 	cstate = "dead"
 	_clear_move()
 	charge = 0.0
+	var w := get_parent()
+	if w and w.has_method("on_creature_down"):
+		w.on_creature_down(self)
 
 
 func _tick_dash(delta: float) -> bool:

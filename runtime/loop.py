@@ -21,6 +21,7 @@ from fear import (
     is_comfort,
 )
 from llm import FakeLlm, Llm
+from memory import CompanionMemory, handle_match_event
 from plan import PLAN_WHEN, PendingPlan, fire_world_event
 from script import DEFAULT_PERSONA, Script, compact_world, load_skills, persona_ids, tools_for_persona
 from stack import (
@@ -348,8 +349,10 @@ async def run(args):
         bus = Bus("ws", url=url, actor=args.actor, persona=args.persona)
 
     combos = ComboBook()
+    memory = CompanionMemory()
     script = Script(args.persona)
     script.apply_combos(combos)
+    script.apply_memory(memory)
 
     def persona_tools():
         return tools_for_persona(
@@ -433,6 +436,29 @@ async def run(args):
         log_fn("fear whimper")
         await flavor_tts(WHIMPER)
 
+    async def say_recall(text: str):
+        log_fn(f"memory: {text}")
+        busy = reply_task is not None and not reply_task.done()
+        if args.no_tts or busy:
+            await bus.send_speech(text, epoch_get())
+            return
+
+        async def one():
+            yield text
+
+        play_pcm = mic.send if mic is not None else None
+        await play_turn(
+            bus,
+            one(),
+            epoch_get(),
+            epoch_get,
+            play_pcm,
+            True,
+            log_fn,
+            tts_voice=tts_voice,
+            fear=fear,
+        )
+
     async def on_world_event(payload):
         sent = await fire_world_event(
             bus,
@@ -447,17 +473,38 @@ async def run(args):
         if fear.observe_world_event(payload):
             log_fn("fear on")
             await react_fear()
+        row = await handle_match_event(
+            bus,
+            memory,
+            script,
+            payload if isinstance(payload, dict) else {},
+            epoch_get(),
+            speak=say_recall,
+        )
+        if row:
+            log_fn(f"memory fights={row.get('fights')} bond={row.get('bond')}")
 
     async def on_state(payload):
         if fear.observe_state(payload):
             log_fn("fear on (state)")
             await react_fear()
+        row = await handle_match_event(
+            bus,
+            memory,
+            script,
+            {},
+            epoch_get(),
+            speak=say_recall,
+        )
+        if row:
+            log_fn(f"memory fights={row.get('fights')} bond={row.get('bond')}")
 
     bus.on_world_event = on_world_event
     bus.on_state = on_state
 
     async def reply(my_epoch: int, user_text: str):
         drop_plan("new player order")
+        memory.note_order(user_text)
         fear.observe_state(bus.latest_state)
         if fear.applies() and fear.afraid and is_comfort(user_text):
             sent = await comfort_follow(bus, fear, my_epoch)
@@ -553,6 +600,7 @@ async def run(args):
             log_fn(f"persona {script.persona_id} -> {pid}")
             script = Script(pid)
             script.apply_combos(combos)
+            script.apply_memory(memory)
             fear.set_persona(pid)
             if not args.fake_llm:
                 await llm.aclose()
@@ -565,6 +613,16 @@ async def run(args):
                 if stop.is_set():
                     break
                 await follow_persona()
+                row = await handle_match_event(
+                    bus,
+                    memory,
+                    script,
+                    {},
+                    epoch_get(),
+                    speak=say_recall,
+                )
+                if row:
+                    log_fn(f"memory fights={row.get('fights')} bond={row.get('bond')}")
                 playing = mic.is_playing()
                 gated = capture_for_vad(frame, playing)
                 if playing:
