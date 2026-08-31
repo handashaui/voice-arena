@@ -30,6 +30,20 @@ from fear import (
     is_comfort,
     move_approaches_fire,
 )
+from reach import (
+    FIREBALL_WILLING_RANGE_PX,
+    TOO_FAR,
+    ReachGate,
+    cast_is_too_far,
+    willing_range_px,
+)
+from scared import (
+    SCARED,
+    ChargeGate,
+    bark_if_dodge,
+    is_dodge_phrase,
+    move_leaves_charge_line,
+)
 from files import FILES, apply_files, parse_files, sandbox_root
 from llm import FakeLlm, Llm, MODEL as LLM_MODEL, BASE_URL as LLM_BASE
 from loop import parse_args, play_turn
@@ -124,6 +138,8 @@ def test_tools_json():
         "enter",
         "leave",
         "file_move",
+        "range",
+        "scared",
     ):
         check(extra not in names, f"extra verb {extra}")
     by_name = {t["function"]["name"]: t["function"] for t in tools}
@@ -146,6 +162,8 @@ def test_tools_json():
         check(skill in desc, f"cast desc missing {skill}")
     check("不需蓄力即可放出" in desc, desc)
     check("立刻 cast fireball" in desc, desc)
+    check("太远了" in desc, desc)
+    check("不要加 range" in desc, desc)
     interact = by_name["interact"]
     iprops = interact["parameters"]["properties"]
     check("target" in iprops, iprops)
@@ -158,6 +176,7 @@ def test_tools_json():
     required = plan_when["parameters"].get("required") or []
     check("event" in required and "actions" in required, required)
     check("不要拆成 wait" in plan_when["description"], plan_when["description"])
+    check("好怕" in plan_when["description"], plan_when["description"])
     combine = by_name["combine"]
     cprops = combine["parameters"]["properties"]
     check("a" in cprops and "b" in cprops, cprops)
@@ -277,6 +296,8 @@ def test_persona_library():
     check("别怕" in fox_prompt, fox_prompt)
     check("火盾" in fox_prompt or "火" in fox_prompt, fox_prompt)
     check("绕到水边" in fox_prompt, fox_prompt)
+    check("好怕" in fox_prompt, fox_prompt)
+    check("太远了" in fox_prompt, fox_prompt)
     owl_prompt = Script("owl").system
     check("别怕" not in owl_prompt, owl_prompt)
     print("ok persona library")
@@ -1144,6 +1165,10 @@ def test_v11_protocol_samples():
         "data/combos.json",
         "match_over",
         "data/memory.json",
+        "scared.py",
+        "reach.py",
+        "好怕",
+        "太远了",
         *CAVE_OBJECT_IDS,
     ):
         check(needle in proto, f"protocol.md missing {needle}")
@@ -2155,6 +2180,317 @@ async def test_kitsu_fire_fear_and_comfort():
         await stub.wait()
 
 
+def _speech_texts(bus: Bus):
+    return [m["payload"].get("text") for m in bus.sent if m.get("type") == "speech"]
+
+
+def test_charge_scared_gate():
+    check(is_dodge_phrase("躲开"), "躲开")
+    check(is_dodge_phrase("等它冲过来你就闪开"), "闪开")
+    check(is_dodge_phrase("dodge left"), "dodge")
+    check(not is_dodge_phrase("冲上去打它"), "attack is not dodge")
+    check(not is_dodge_phrase(""), "empty")
+
+    geo = _fear_geo()
+    check(move_leaves_charge_line({"dx": 0.0, "dy": -1.0}, geo, "c1"), "sidestep off lane")
+    check(move_leaves_charge_line({"dx": 0.0, "dy": 1.0}, geo, "c1"), "south sidestep")
+    check(not move_leaves_charge_line({"dx": 1.0, "dy": 0.0}, geo, "c1"), "along lane toward e1")
+    check(not move_leaves_charge_line({"dx": -1.0, "dy": 0.0}, geo, "c1"), "along lane away")
+
+    fox = ChargeGate("fox")
+    owl = ChargeGate("owl")
+    cue = {"kind": "creature_sense", "event": "boss_charges", "actor": "e1"}
+    check(fox.observe_world_event(cue) is True, "fox arms on boss_charges")
+    check(fox.charging is True, fox.charging)
+    check(fox.observe_world_event(cue) is True, "re-arm on a new charge")
+    check(owl.observe_world_event(cue) is False, "owl ignores charge-scared")
+    check(owl.charging is False, owl.charging)
+    check(
+        FearGate("fox").observe_world_event(cue) is False,
+        "boss_charges is still not fire-fear",
+    )
+
+    charging = _fear_geo()
+    charging["entities"][1]["phase"] = "charge"
+    dodge = bind_tool_call("move", {"dx": 0.0, "dy": -1.0}, 1, "c1", [1.0, 0.0])
+    check(fox.note_dodge(dodge, charging) is True, "sidestep barks")
+    check(fox.note_dodge(dodge, charging) is False, "one bark per charge")
+
+    along_gate = ChargeGate("fox")
+    along_gate.observe_world_event(cue)
+    along = bind_tool_call("move", {"dx": 1.0, "dy": 0.0}, 1, "c1", [1.0, 0.0])
+    check(along_gate.note_dodge(along, charging) is False, "along-lane move is not a dodge")
+    along_gate.note_order("躲开")
+    check(along_gate.note_dodge(along, charging) is True, "躲开 still barks")
+
+    idle = ChargeGate("fox")
+    check(idle.note_dodge(dodge, geo) is False, "not charging")
+
+    phased = ChargeGate("fox")
+    charging = _fear_geo()
+    charging["entities"][1]["phase"] = "charge"
+    check(phased.observe_state(charging) is True, "e1 charge phase arms")
+    check(phased.charging is True, phased.charging)
+    charging["entities"][1]["phase"] = "shield"
+    check(phased.observe_state(charging) is False, "shield clears charge")
+    check(phased.charging is False, phased.charging)
+    print("ok charge scared gate")
+
+
+def test_fireball_willing_range():
+    catalog = load_skills()
+    spawn = _fear_geo()
+    check(willing_range_px("fireball", catalog) == FIREBALL_WILLING_RANGE_PX, FIREBALL_WILLING_RANGE_PX)
+    fb = bind_tool_call("cast", {"skill": "fireball", "dx": 1.0, "dy": 0.0}, 1, "c1", [1.0, 0.0])
+    check(cast_is_too_far(fb, spawn, catalog), "spawn 780 > 640")
+    close = _fear_geo()
+    close["entities"][0]["pos"] = [340.0, 360.0]
+    check(not cast_is_too_far(fb, close, catalog), "one burst 640 is in range")
+    two = _fear_geo()
+    two["entities"][0]["pos"] = [480.0, 360.0]
+    check(not cast_is_too_far(fb, two, catalog), "two bursts")
+    near = _fear_geo()
+    near["entities"][0]["pos"] = [920.0, 360.0]
+    check(not cast_is_too_far(fb, near, catalog), "next to Boulder")
+    spark = bind_tool_call("cast", {"skill": "spark", "dx": 1.0, "dy": 0.0}, 1, "c1", [1.0, 0.0])
+    check(cast_is_too_far(spark, spawn, catalog), "spark physics 720 < 780")
+    check(not cast_is_too_far(spark, close, catalog), "spark after one burst")
+    claw = bind_tool_call("cast", {"skill": "iron_claw", "dx": 1.0, "dy": 0.0}, 1, "c1", [1.0, 0.0])
+    check(cast_is_too_far(claw, spawn, catalog), "melee spawn")
+    check(not cast_is_too_far(claw, near, catalog), "melee next to Boulder")
+    aimed = bind_tool_call("cast", {"skill": "fireball", "tx": 500.0, "ty": 360.0}, 1, "c1", [1.0, 0.0])
+    check(not cast_is_too_far(aimed, spawn, catalog), "tx,ty inside willing range")
+    far_pt = bind_tool_call("cast", {"skill": "fireball", "tx": 980.0, "ty": 360.0}, 1, "c1", [1.0, 0.0])
+    check(cast_is_too_far(far_pt, spawn, catalog), "tx,ty at e1 from spawn")
+    move = bind_tool_call("move", {"dx": 1.0, "dy": 0.0}, 1, "c1", [1.0, 0.0])
+    check(not cast_is_too_far(move, spawn, catalog), "move is not a cast")
+    print("ok fireball willing range")
+
+
+class _DodgeLlm:
+    async def stream(self, messages):
+        yield "好。"
+        yield {"name": "move", "arguments": {"dx": 0.0, "dy": -1.0}}
+
+    async def aclose(self):
+        return
+
+
+class _AlongMoveLlm:
+    async def stream(self, messages):
+        yield "冲！"
+        yield {"name": "move", "arguments": {"dx": 1.0, "dy": 0.0}}
+
+    async def aclose(self):
+        return
+
+
+async def test_charge_dodge_talkback():
+    port = free_port()
+    stub = await asyncio.create_subprocess_exec(
+        sys.executable,
+        str(ROOT / "tools" / "stub_bus.py"),
+        "--ws",
+        "--port",
+        str(port),
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    bus = Bus("ws", url=f"ws://127.0.0.1:{port}", actor="c1", persona="fox")
+    charge = ChargeGate("fox")
+    epoch = {"n": 1}
+
+    def epoch_get():
+        return epoch["n"]
+
+    try:
+        await bus.start()
+        await wait_state(bus)
+        charge.observe_world_event({"kind": "creature_sense", "event": "boss_charges", "actor": "e1"})
+        check(charge.charging is True, charge.charging)
+        n_move = _action_verbs(bus).count("move")
+        logs = []
+        await play_turn(
+            bus,
+            _DodgeLlm().stream([]),
+            1,
+            epoch_get,
+            None,
+            False,
+            logs.append,
+            charge=charge,
+        )
+        check(_action_verbs(bus).count("move") == n_move + 1, _action_verbs(bus))
+        moves = _move_payloads(bus)
+        check(float(moves[-1].get("dy") or 0) == -1.0, moves[-1])
+        speeches = _speech_texts(bus)
+        check(any("怕" in (t or "") or "害怕" in (t or "") for t in speeches), speeches)
+        check(any(SCARED in (t or "") for t in speeches), speeches)
+        check(any("charge scared" in m for m in logs), logs)
+
+        along = ChargeGate("fox")
+        along.observe_world_event({"kind": "creature_sense", "event": "boss_charges", "actor": "e1"})
+        n_speech = len(_speech_texts(bus))
+        n_move = _action_verbs(bus).count("move")
+        await play_turn(
+            bus,
+            _AlongMoveLlm().stream([]),
+            1,
+            epoch_get,
+            None,
+            False,
+            lambda m: None,
+            charge=along,
+        )
+        check(_action_verbs(bus).count("move") == n_move + 1, "along-lane move still sent")
+        extra = _speech_texts(bus)[n_speech:]
+        check(not any("怕" in (t or "") for t in extra), extra)
+        print("ok charge dodge talkback")
+    finally:
+        await bus.close()
+        stub.kill()
+        await stub.wait()
+
+
+async def test_plan_when_dodge_says_scared():
+    port = free_port()
+    stub = await asyncio.create_subprocess_exec(
+        sys.executable,
+        str(ROOT / "tools" / "stub_bus.py"),
+        "--ws",
+        "--port",
+        str(port),
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    bus = Bus("ws", url=f"ws://127.0.0.1:{port}", actor="c1", persona="fox")
+    plan = PendingPlan()
+    charge = ChargeGate("fox")
+    llm = _PlanWhenLlm()
+    epoch = {"n": 1}
+
+    def epoch_get():
+        return epoch["n"]
+
+    async def on_world_event(payload):
+        sent = await fire_world_event(
+            bus, plan, payload, epoch_get(), default_skill="fireball"
+        )
+        await bark_if_dodge(bus, charge, payload, sent, epoch_get())
+        return sent
+
+    bus.on_world_event = on_world_event
+    try:
+        await bus.start()
+        await play_turn(
+            bus,
+            llm.stream([]),
+            1,
+            epoch_get,
+            None,
+            False,
+            lambda m: None,
+            plan=plan,
+            charge=charge,
+        )
+        check(plan.slot and plan.slot["event"] == "boss_charges", plan.slot)
+        check("plan_when" not in _action_verbs(bus), _action_verbs(bus))
+        n_move = _action_verbs(bus).count("move")
+        bus._dispatch(_world_event("boss_charges"))
+        await asyncio.sleep(0.15)
+        check(plan.slot is None, "matching event spends the slot")
+        check(_action_verbs(bus).count("move") == n_move + 1, _action_verbs(bus))
+        moves = _move_payloads(bus)
+        check(float(moves[-1].get("dy") or 0) == -1.0, moves[-1])
+        speeches = _speech_texts(bus)
+        check(any("怕" in (t or "") or "害怕" in (t or "") for t in speeches), speeches)
+        check("plan_when" not in _action_verbs(bus), _action_verbs(bus))
+        print("ok plan_when dodge says 好怕")
+    finally:
+        await bus.close()
+        stub.kill()
+        await stub.wait()
+
+
+async def test_fireball_too_far_talkback():
+    port = free_port()
+    stub = await asyncio.create_subprocess_exec(
+        sys.executable,
+        str(ROOT / "tools" / "stub_bus.py"),
+        "--ws",
+        "--port",
+        str(port),
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    bus = Bus("ws", url=f"ws://127.0.0.1:{port}", actor="c1", persona="fox")
+    reach = ReachGate()
+    calls = {"n": 0}
+    epoch = {"n": 1}
+
+    def epoch_get():
+        return epoch["n"]
+
+    def pin_c1(payload, x):
+        if not isinstance(payload, dict):
+            return
+        for row in payload.get("entities") or []:
+            if isinstance(row, dict) and row.get("id") == "c1":
+                row["pos"] = [float(x), 360.0]
+
+    try:
+        await bus.start()
+        await wait_state(bus)
+        logs = []
+        n_cast = _action_verbs(bus).count("cast")
+        await play_turn(
+            bus,
+            _CastOnlyLlm(calls).stream([]),
+            1,
+            epoch_get,
+            None,
+            False,
+            logs.append,
+            reach=reach,
+        )
+        check(calls["n"] == 1, calls)
+        check(_action_verbs(bus).count("cast") == n_cast, _action_verbs(bus))
+        speeches = _speech_texts(bus)
+        check(any("太远" in (t or "") or "打不了" in (t or "") for t in speeches), speeches)
+        check(any(TOO_FAR in (t or "") for t in speeches), speeches)
+        check(any("reach blocked doomed cast" in m for m in logs), logs)
+
+        reach.reset_turn()
+        epoch["n"] = 2
+
+        def keep_close(payload):
+            pin_c1(payload, 340.0)
+
+        bus.on_state = keep_close
+        if bus.latest_state:
+            pin_c1(bus.latest_state, 340.0)
+        n_cast = _action_verbs(bus).count("cast")
+        await play_turn(
+            bus,
+            _CastOnlyLlm(calls).stream([]),
+            2,
+            epoch_get,
+            None,
+            False,
+            lambda m: None,
+            reach=reach,
+        )
+        check(_action_verbs(bus).count("cast") == n_cast + 1, _action_verbs(bus))
+        casts = [
+            m["payload"]
+            for m in bus.sent
+            if m.get("type") == "action" and m["payload"].get("verb") == "cast"
+        ]
+        check(casts and casts[-1].get("skill") == "fireball", casts)
+        print("ok fireball willing range talkback")
+    finally:
+        await bus.close()
+        stub.kill()
+        await stub.wait()
+
+
 def test_memory_two_fights_recall():
     check(bond_name(1) == "相识", bond_name(1))
     check(bond_name(2) == "默契", bond_name(2))
@@ -2355,6 +2691,8 @@ async def main():
     test_plan_when_parse_and_slot()
     test_combine_parse_and_persist()
     test_fear_gate()
+    test_charge_scared_gate()
+    test_fireball_willing_range()
     test_memory_two_fights_recall()
     test_files_parse_and_move()
     test_compact_world()
@@ -2377,6 +2715,9 @@ async def main():
     await test_plan_when_replaced_by_new_player_order()
     await test_combine_then_cast_sequence()
     await test_kitsu_fire_fear_and_comfort()
+    await test_charge_dodge_talkback()
+    await test_plan_when_dodge_says_scared()
+    await test_fireball_too_far_talkback()
     await test_memory_match_over_speaks_recall()
     await test_files_then_scene_grab()
     await test_trainer_e1_tick_jsonl()

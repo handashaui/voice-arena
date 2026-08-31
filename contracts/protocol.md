@@ -15,13 +15,15 @@ Object use is one `interact` tool/verb, never a family of `drink` / `smash` / `l
 Delayed orders are one controller-only tool: `plan_when`. Never a family of `wait` / `dodge` verbs.
 Player-owned combos are one controller-only tool: `combine`. Never a family of `fuse` / `learn` / `craft` verbs. The new skill is a catalog row; `cast` stays the only skill verb.
 Fox/Kitsu fire-fear is one controller flag (`runtime/fear.py`). Never a `comfort` verb.
+Kitsu charge-scared is extra `speech` on an existing dodge `move` (`runtime/scared.py`). Never a `dodge` / `scared` verb.
+Fireball willing range is a controller drop of a doomed `cast` (`runtime/reach.py`). Never a `range` verb.
 Companion memory is controller-only (`data/memory.json`). Never a family of `remember` / `recall` / `bond` verbs. After `world_event` `match_over`, the controller inspects player orders plus the outcome and injects a short 羁绊 block into the persona prompt.
 Desktop file grab is one controller-only tool: `files`. Never a family of `grab` / `mv` / `file_move` verbs. A success is followed by wire `scene`.
 Cave <-> desktop is one wire verb: `scene`. Never a family of `enter` / `leave`.
 
 Envelope `v` stays integer `1`.
 Receivers still reject any other `v`.
-The additive surface on that same integer is documented as **v1.1**: `state.payload.objects[]`, `type: "world_event"`, `interact`, `scene`, `state.payload.scene`, controller-only `combine` / `files`, fox fire-fear, `match_over`, and companion memory.
+The additive surface on that same integer is documented as **v1.1**: `state.payload.objects[]`, `type: "world_event"`, `interact`, `scene`, `state.payload.scene`, controller-only `combine` / `files`, fox fire-fear, Kitsu charge-scared, fireball willing range, `match_over`, and companion memory.
 Unknown fields stay ignored, so a receiver that does not yet read these still accepts the rest of the envelope.
 Do not bump `v` for this surface.
 
@@ -948,6 +950,19 @@ Controller mapping from a tool_call to a wire `action`:
     Default dest is `outbox/`.
     On success the controller sends `scene` with `scene: "desktop"`; a move also sets `pose: "grab"` plus the src/dest names for the desk icons.
 16. LLM `scene.scene` → wire `scene`. Optional `pose` / `src` / `dest` copy through. Unknown room id is dropped before send.
+17. Kitsu charge-scared is not a tool_call.
+    `world_event` `event: boss_charges` (or `e1` in its charge phase) marks Boulder as charging.
+    A dodge / 躲开 / a `plan_when` dodge that now fires / a `move` off the charge line still sends that `move`.
+    The controller also `speech` a short scared line (`好怕……`).
+    This is not fire-fear: it does not block the sidestep, and it does not whimper `火好烫`.
+    Do not add a `dodge` or `scared` tool.
+18. Fireball willing range is not a tool_call.
+    Opening `cast` fireball from cave spawn (`c1` 200, `e1` 980, gap 780 px) is farther than the documented willing range (640 px in `docs/params.md`).
+    The controller `speech` `太远了，打不了` and does not send that `cast`.
+    After one or two `MOVE_BURST_PX` (140) close-ins the same 火球术 is in range and `cast` goes out as usual.
+    Physics travel (`speed * lifetime` = 1120 px) is longer than the spawn gap, so a raw max-travel check would never trigger this demo beat.
+    Melee / spark / tornado only refuse when their own physics honestly cannot reach.
+    Do not add a `range` tool.
 
 The runtime advertises only the bound persona's skill ids on the `cast` tool.
 Do not add one LLM tool per skill.
@@ -965,6 +980,8 @@ A `plan_when` tool call arms the pending-plan slot instead.
 A `combine` tool call writes a player-owned catalog row instead.
 A `files` tool call lists or moves sandbox files instead, then sends `scene`.
 Fox/Kitsu fire-fear is a controller flag (`runtime/fear.py`), not a tool call.
+Kitsu charge-scared is extra `speech` on a dodge `move` (`runtime/scared.py`), not a tool call.
+Fireball willing range is a controller drop of a doomed `cast` (`runtime/reach.py`), not a tool call.
 Companion memory is not a tool call; `match_over` inspects-then-updates `data/memory.json`.
 
 ## Speech (`type: "speech"`)
@@ -1139,6 +1156,8 @@ A controller implementation is conformant if it:
    `combine` is controller-only: it persists a kit row to `data/combos.json` and is never a wire `action`.
    `cast` of that new id expands to the two source `cast`s.
    Fox fire-fear is one controller flag (`runtime/fear.py`), not a `comfort` verb.
+   Kitsu charge-scared is extra `speech` on a dodge `move` (`runtime/scared.py`), not a `dodge` verb.
+   Fireball willing range is a controller drop of a doomed `cast` (`runtime/reach.py`), not a `range` verb.
    Companion memory is controller-only: `match_over` inspects-then-updates `data/memory.json` and injects a short block into the persona prompt. Never a wire `action`.
    `files` is controller-only: it lists or moves paths in `data/desktop` and is never a wire `action`.
    A successful `files` call is followed by wire `scene`.

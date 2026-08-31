@@ -206,6 +206,39 @@ Cycle: growl → charge → (cover smash may stun 3 s) → fire shield → stun 
 `world_event` tokens: `growl`, `boss_charges`, `boss_stunned`, `boss_under_stalactite`, plus `object_changed` `smashed` / `wet` / `revealed` / `triggered`.
 `interact` is the only object verb. Headless proof: `python3 tools/test_cave.py`.
 
+## Kitsu talkback (controller)
+
+Two spoken reactions on top of existing `move` / `cast`.
+No new wire verbs.
+Envelope `v` stays integer `1`.
+
+### Charge-scared
+
+When 岩龟 Boulder is charging (`world_event` `boss_charges`, or `e1` in its charge phase) and Kitsu dodges (spoken 躲开 / 闪开, a `plan_when` dodge that now fires, or a `move` off the charge line): still send that `move`, and `speech` 「好怕……」.
+This is not fire-fear.
+Fire-fear still blocks walking into the fire shield and still whimpers 「火好烫」.
+Charge-scared is a line while sidestepping the dash.
+Applied in `runtime/scared.py`.
+Fox / Kitsu only.
+
+### Fireball willing range
+
+Fireball physics travel is `speed * lifetime` = 400 × 2.8 = **1120 px**.
+Cave spawn gap is **780 px** (`c1` 200, `e1` 980), so a raw max-travel check never triggers at spawn.
+The demo uses a shorter willing range so opening 火球术 is too far, and after one or two close-in bursts it fires.
+
+| Field | Value | Why |
+| --- | --- | --- |
+| `FIREBALL_WILLING_RANGE_PX` | **640 px** | Spawn gap 780 is too far. One `MOVE_BURST_PX` 140 leaves 640, which is in range. Two bursts leave 500, still in range. Standing next to Boulder (~60 px) never refuses. |
+| spawn gap | 780 px | `e1.x - c1.x` at default cave spawn. |
+| fireball physics travel | 1120 px | Catalog `speed * lifetime`. Longer than the spawn gap; do not use this for the demo beat. |
+| other skills | physics | Spark 720, tornado 700, melee `range` (iron_claw 72). Refuse only when that number cannot reach. |
+
+On refuse: `speech` 「太远了，打不了」 and do **not** send that `cast`.
+After Kitsu closes in, the same 火球术 sends `cast` as usual.
+Applied in `runtime/reach.py`.
+Do not add a `range` verb.
+
 ## Code map
 
 | Number family | Where it is applied |
@@ -221,4 +254,6 @@ Cycle: growl → charge → (cover smash may stun 3 s) → fire shield → stun 
 | Projectile clash | `game/world.gd` `CLASH_RATIO` / `_tick_clashes`, `game/projectile.gd` |
 | Wire examples | `contracts/protocol.md` (must match this file) |
 | Magma-cave objects / Boulder | `game/world.gd` (`_spawn_cave_objects`, `_tick_boss`, `_verb_interact`). Headless: `python3 tools/test_cave.py`. |
+| Kitsu charge-scared | `runtime/scared.py`. Extra `speech` on dodge `move` while `boss_charges`. |
+| Fireball willing range | `runtime/reach.py` `FIREBALL_WILLING_RANGE_PX` 640. Spawn 火球术 is too far; after one 140 px burst it fires. |
 | Desktop companion / file grab | `runtime/files.py` (sandbox `data/desktop`); `game/world.gd` `_verb_scene`. Headless: `python3 tools/test_desktop.py`. |
