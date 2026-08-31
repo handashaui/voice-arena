@@ -19,6 +19,17 @@ sys.path.insert(0, str(ROOT / "runtime"))
 from asr import Asr, MODEL as ASR_MODEL, URL as ASR_URL
 from bus import Bus, bind_tool_call
 from combo import COMBINE, ComboBook, combo_id_for, parse_combine, resolve_skill_id
+from fear import (
+    BRAVE,
+    WATER_FALLBACK,
+    WATER_ID,
+    WHIMPER,
+    FearGate,
+    comfort_follow,
+    flinch,
+    is_comfort,
+    move_approaches_fire,
+)
 from llm import FakeLlm, Llm, MODEL as LLM_MODEL, BASE_URL as LLM_BASE
 from loop import parse_args, play_turn
 from plan import PLAN_WHEN, PendingPlan, fire_world_event, parse_plan_when
@@ -219,6 +230,12 @@ def test_persona_library():
         check("不要自己 plan_when" in sys_prompt, sys_prompt)
         check("combine" in sys_prompt, sys_prompt)
         check("不要自己 combine" in sys_prompt, sys_prompt)
+    fox_prompt = Script("fox").system
+    check("别怕" in fox_prompt, fox_prompt)
+    check("火盾" in fox_prompt or "火" in fox_prompt, fox_prompt)
+    check("绕到水边" in fox_prompt, fox_prompt)
+    owl_prompt = Script("owl").system
+    check("别怕" not in owl_prompt, owl_prompt)
     print("ok persona library")
 
 
@@ -1707,6 +1724,209 @@ async def test_combine_then_cast_sequence():
             await stub.wait()
 
 
+def _fear_geo():
+    return {
+        "arena": {"w": 1280, "h": 720},
+        "entities": [
+            {
+                "id": "c1",
+                "type": "creature",
+                "pos": [200.0, 360.0],
+                "vel": [0.0, 0.0],
+                "facing": [1.0, 0.0],
+                "hp": 80,
+                "hp_max": 100,
+                "mp": 35,
+                "mp_max": 50,
+                "state": "idle",
+                "persona": "fox",
+            },
+            {
+                "id": "e1",
+                "type": "creature",
+                "pos": [980.0, 360.0],
+                "vel": [0.0, 0.0],
+                "facing": [-1.0, 0.0],
+                "hp": 400,
+                "hp_max": 400,
+                "mp": 0,
+                "mp_max": 0,
+                "state": "idle",
+                "phase": "idle",
+            },
+        ],
+        "objects": [
+            {
+                "id": WATER_ID,
+                "kind": "water",
+                "pos": [360.0, 540.0],
+                "radius": 48.0,
+                "state": "idle",
+                "visible": True,
+            }
+        ],
+    }
+
+
+def _move_payloads(bus: Bus):
+    return [
+        m["payload"]
+        for m in bus.sent
+        if m.get("type") == "action" and (m.get("payload") or {}).get("verb") == "move"
+    ]
+
+
+def test_fear_gate():
+    check(is_comfort("别怕"), "别怕")
+    check(is_comfort("没事，跟着我"), "没事")
+    check(is_comfort("我们绕到水边"), "绕到水边")
+    check(not is_comfort("冲上去打它"), "attack is not comfort")
+    check(not is_comfort(""), "empty")
+
+    fox = FearGate("fox")
+    owl = FearGate("owl")
+    cue = {"kind": "creature_sense", "event": "fear", "actor": "c1", "source": "e1"}
+    check(fox.observe_world_event(cue) is True, "fox arms on fear")
+    check(fox.afraid is True, fox.afraid)
+    check(fox.observe_world_event(cue) is False, "rising edge")
+    check(owl.observe_world_event(cue) is False, "owl ignores fear")
+    check(owl.afraid is False, owl.afraid)
+
+    shield = FearGate("fox")
+    check(
+        shield.observe_world_event({"kind": "creature_sense", "event": "boss_shield", "actor": "e1"}) is True,
+        "boss_shield arms",
+    )
+    check(shield.afraid is True, shield.afraid)
+    check(
+        FearGate("fox").observe_world_event({"kind": "creature_sense", "event": "boss_charges", "actor": "e1"}) is False,
+        "boss_charges is not fear",
+    )
+
+    geo = _fear_geo()
+    phased = FearGate("fox")
+    geo["entities"][1]["phase"] = "shield"
+    check(phased.observe_state(geo) is True, "state phase arms")
+    check(phased.afraid is True, phased.afraid)
+    check(phased.observe_state(geo) is False, "state rising edge")
+    phased.clear()
+    check(phased.afraid is False, phased.afraid)
+    lit = _fear_geo()
+    lit["entities"][1]["show_shield"] = True
+    del lit["entities"][1]["phase"]
+    check(phased.observe_state(lit) is True, "show_shield arms")
+
+    geo = _fear_geo()
+    check(move_approaches_fire({"dx": 1.0, "dy": 0.0}, geo, "c1"), "dx toward e1")
+    check(not move_approaches_fire({"dx": -1.0, "dy": 0.0}, geo, "c1"), "dx away")
+    check(move_approaches_fire({"x": 900.0, "y": 360.0}, geo, "c1"), "point toward e1")
+    gate = FearGate("fox")
+    gate.afraid = True
+    fwd = bind_tool_call("move", {"dx": 1.0, "dy": 0.0}, 1, "c1", [1.0, 0.0])
+    check(gate.filter_action(fwd, geo) is None, "drop forward move")
+    back = bind_tool_call("move", {"dx": -1.0, "dy": 0.0}, 1, "c1", [1.0, 0.0])
+    check(gate.filter_action(back, geo) == back, "allow pullback")
+    cast = bind_tool_call("cast", {"skill": "spark", "dx": 1.0, "dy": 0.0}, 1, "c1", [1.0, 0.0])
+    check(gate.filter_action(cast, geo) == cast, "cast still allowed")
+    print("ok fear gate")
+
+
+async def test_kitsu_fire_fear_and_comfort():
+    port = free_port()
+    stub = await asyncio.create_subprocess_exec(
+        sys.executable,
+        str(ROOT / "tools" / "stub_bus.py"),
+        "--ws",
+        "--port",
+        str(port),
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    bus = Bus("ws", url=f"ws://127.0.0.1:{port}", actor="c1", persona="fox")
+    fear = FearGate("fox")
+    epoch = {"n": 1}
+
+    def epoch_get():
+        return epoch["n"]
+
+    async def on_world_event(payload):
+        if fear.observe_world_event(payload):
+            await flinch(bus, fear, epoch_get())
+
+    async def on_state(payload):
+        if fear.observe_state(payload):
+            await flinch(bus, fear, epoch_get())
+
+    bus.on_world_event = on_world_event
+    bus.on_state = on_state
+    try:
+        await bus.start()
+        await wait_state(bus)
+        geo = bus.latest_state or _fear_geo()
+        bus._dispatch(
+            {
+                "v": 1,
+                "type": "world_event",
+                "id": "g-fear-1",
+                "tick": 2400,
+                "t_ms": 0,
+                "payload": {
+                    "kind": "creature_sense",
+                    "event": "fear",
+                    "actor": "c1",
+                    "source": "e1",
+                },
+            }
+        )
+        await asyncio.sleep(0.2)
+        check(fear.afraid is True, "fear event must arm the persona flag")
+        moves = _move_payloads(bus)
+        check(len(moves) >= 1, moves)
+        check(
+            not any(move_approaches_fire(p, geo, p.get("actor") or "c1") for p in moves),
+            moves,
+        )
+        last = moves[-1]
+        check(float(last.get("dx") or 0) < 0 or float(last.get("x") or 200) < 200.0, last)
+        speeches = [m["payload"].get("text") for m in bus.sent if m.get("type") == "speech"]
+        check(any(WHIMPER in (t or "") for t in speeches), speeches)
+
+        n_move = len(_move_payloads(bus))
+        logs = []
+        await play_turn(
+            bus,
+            FakeLlm().stream([]),
+            1,
+            epoch_get,
+            None,
+            False,
+            logs.append,
+            fear=fear,
+        )
+        check(fear.afraid is True, "LLM turn must not clear fear")
+        extra = _move_payloads(bus)[n_move:]
+        check(
+            not any(move_approaches_fire(p, geo, p.get("actor") or "c1") for p in extra),
+            extra,
+        )
+        check(any("fear blocked forward move" in m for m in logs), logs)
+        check("cast" in _action_verbs(bus), _action_verbs(bus))
+
+        epoch["n"] = 2
+        bus.latest_state = _fear_geo()
+        sent = await comfort_follow(bus, fear, 2)
+        check(fear.afraid is False, fear.afraid)
+        check(sent and sent[0].get("verb") == "move", sent)
+        check(sent[0].get("x") == WATER_FALLBACK[0], sent[0])
+        check(sent[0].get("y") == WATER_FALLBACK[1], sent[0])
+        speeches = [m["payload"].get("text") for m in bus.sent if m.get("type") == "speech"]
+        check(any(BRAVE in (t or "") for t in speeches), speeches)
+        print("ok kitsu fire-fear blocks forward + comfort walks to water-1")
+    finally:
+        await bus.close()
+        stub.kill()
+        await stub.wait()
+
+
 async def main():
     test_tools_json()
     test_v11_protocol_samples()
@@ -1715,6 +1935,7 @@ async def main():
     test_bind()
     test_plan_when_parse_and_slot()
     test_combine_parse_and_persist()
+    test_fear_gate()
     test_compact_world()
     test_persona_flag()
     test_trainer_args()
@@ -1733,6 +1954,7 @@ async def main():
     await test_plan_when_survives_later_epoch()
     await test_plan_when_replaced_by_new_player_order()
     await test_combine_then_cast_sequence()
+    await test_kitsu_fire_fear_and_comfort()
     await test_trainer_e1_tick_jsonl()
     await test_trainer_cli_once_stub()
     print("all tests passed")

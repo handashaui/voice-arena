@@ -12,6 +12,14 @@ from pathlib import Path
 
 from bus import ROOT, Bus, bind_tool_call, log
 from combo import COMBINE, ComboBook
+from fear import (
+    BRAVE,
+    WHIMPER,
+    FearGate,
+    comfort_follow,
+    flinch,
+    is_comfort,
+)
 from llm import FakeLlm, Llm
 from plan import PLAN_WHEN, PendingPlan, fire_world_event
 from script import DEFAULT_PERSONA, Script, compact_world, load_skills, persona_ids, tools_for_persona
@@ -158,12 +166,14 @@ async def play_turn(
     persona: str | None = None,
     on_learn=None,
     catalog: dict | None = None,
+    fear: FearGate | None = None,
 ):
     """One LLM turn: content -> speech (+ TTS), tool_calls -> action. Epoch-gated.
 
     `plan_when` arms `plan` (one slot) instead of becoming a wire action.
     `combine` writes a player-owned catalog row and is never a wire action.
     `cast` of a combo id expands to the two source skills.
+    While `fear.afraid`, a `move` that walks into the fire is dropped.
     """
     session = None
     started = None
@@ -258,6 +268,12 @@ async def play_turn(
                             default_skill=default_skill,
                             allowed_skills=allowed_skills,
                         )
+                        if payload and fear is not None:
+                            kept = fear.filter_action(payload, bus.latest_state)
+                            if kept is None:
+                                log_fn("fear blocked forward move")
+                                continue
+                            payload = kept
                         if payload:
                             await bus.send_action(payload)
                             log_fn(f"action {payload.get('verb')} epoch={my_epoch}")
@@ -349,6 +365,7 @@ async def run(args):
     tts_voice = None
     stop = asyncio.Event()
     plan = PendingPlan()
+    fear = FearGate(args.persona)
     if not args.no_tts:
         from tts import voice_key_for_persona
         if args.voice:
@@ -375,6 +392,47 @@ async def run(args):
         if not args.fake_llm:
             llm._tools = persona_tools()
 
+    async def flavor_tts(text: str):
+        if args.no_tts or not (text or "").strip() or not tts_voice:
+            return
+        from tts import TtsSession
+
+        session = TtsSession(tts_voice)
+        producer = None
+        try:
+            await session.start()
+
+            async def produce():
+                await session.feed(text)
+                await session.flush()
+                await session.finish()
+
+            producer = asyncio.create_task(produce())
+            play_pcm = mic.send if mic is not None else None
+            first = True
+            async with aclosing(session.audio()) as audio:
+                async for pcm in audio:
+                    if first:
+                        log_fn("tts_first")
+                        first = False
+                    if play_pcm is not None:
+                        await play_pcm(pcm)
+            await producer
+        except Exception as e:
+            log_fn(f"fear tts: {e}")
+        finally:
+            if producer is not None:
+                producer.cancel()
+                await asyncio.gather(producer, return_exceptions=True)
+            await session.abort()
+
+    async def react_fear():
+        sent = await flinch(bus, fear, epoch_get())
+        for item in sent:
+            log_fn(f"action {item.get('verb')} epoch={epoch_get()} (fear)")
+        log_fn("fear whimper")
+        await flavor_tts(WHIMPER)
+
     async def on_world_event(payload):
         sent = await fire_world_event(
             bus,
@@ -386,11 +444,36 @@ async def run(args):
         )
         for item in sent:
             log_fn(f"action {item.get('verb')} epoch={epoch_get()} (plan_when)")
+        if fear.observe_world_event(payload):
+            log_fn("fear on")
+            await react_fear()
+
+    async def on_state(payload):
+        if fear.observe_state(payload):
+            log_fn("fear on (state)")
+            await react_fear()
 
     bus.on_world_event = on_world_event
+    bus.on_state = on_state
 
     async def reply(my_epoch: int, user_text: str):
         drop_plan("new player order")
+        fear.observe_state(bus.latest_state)
+        if fear.applies() and fear.afraid and is_comfort(user_text):
+            sent = await comfort_follow(bus, fear, my_epoch)
+            for item in sent:
+                log_fn(f"action {item.get('verb')} epoch={my_epoch} (comfort water-1)")
+            log_fn(f"me: {BRAVE}")
+            script.player_said(user_text, compact_world(bus.latest_state, bus.actor))
+            script.me_said(BRAVE)
+            await flavor_tts(BRAVE)
+            return
+        if fear.applies() and fear.afraid:
+            await react_fear()
+            script.player_said(user_text, compact_world(bus.latest_state, bus.actor))
+            script.me_said(WHIMPER)
+            log_fn(f"me: {WHIMPER}")
+            return
         script.player_said(user_text, compact_world(bus.latest_state, bus.actor))
         stream = llm.stream(script.messages())
         play_pcm = None
@@ -411,6 +494,7 @@ async def run(args):
             combos=combos,
             persona=script.persona_id,
             on_learn=on_learn,
+            fear=fear,
         )
         if text:
             script.me_said(text)
@@ -469,6 +553,7 @@ async def run(args):
             log_fn(f"persona {script.persona_id} -> {pid}")
             script = Script(pid)
             script.apply_combos(combos)
+            fear.set_persona(pid)
             if not args.fake_llm:
                 await llm.aclose()
                 llm = Llm(tools=persona_tools())

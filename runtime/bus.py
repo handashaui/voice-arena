@@ -106,6 +106,7 @@ class Bus:
         self.sent: list[dict] = []
         self.latest_world_event: dict | None = None
         self.on_world_event = None
+        self.on_state = None
 
     def _next_id(self) -> str:
         self._seq += 1
@@ -134,6 +135,7 @@ class Bus:
     async def close(self):
         self._running = False
         self.on_world_event = None
+        self.on_state = None
         self._hello_ok.set()
         await self._drop()
         for t in (self._task, self._ping_task, self._ack_task):
@@ -348,6 +350,7 @@ class Bus:
                     self.latest_tick = int(tick)
                 except (TypeError, ValueError):
                     pass
+            self._invoke_cb(self.on_state, payload)
         elif typ == "ack":
             self._pending.pop(msg.get("id"), None)
             if not payload.get("ok"):
@@ -359,20 +362,23 @@ class Bus:
                 asyncio.create_task(self.close())
         elif typ == "world_event":
             self.latest_world_event = payload
-            cb = self.on_world_event
-            if cb is not None:
-                try:
-                    result = cb(payload)
-                except Exception as e:
-                    log(f"world_event handler: {e}")
-                else:
-                    if asyncio.iscoroutine(result):
-                        asyncio.create_task(self._await_world_event(result))
+            self._invoke_cb(self.on_world_event, payload)
         elif typ == "ping":
             asyncio.create_task(self._send("pong", payload, id=msg.get("id")))
         elif typ == "pong":
             self._last_pong = time.monotonic()
         # unknown types ignored
+
+    def _invoke_cb(self, cb, payload):
+        if cb is None:
+            return
+        try:
+            result = cb(payload)
+        except Exception as e:
+            log(f"bus handler: {e}")
+            return
+        if asyncio.iscoroutine(result):
+            asyncio.create_task(self._await_world_event(result))
 
     async def _await_world_event(self, coro):
         try:
