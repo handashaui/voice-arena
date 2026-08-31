@@ -487,7 +487,7 @@ Sense tokens:
 | --- | --- |
 | `growl` | Opening / off-screen growl |
 | `hidden` | Cue that something hidden is nearby |
-| `fear` | Fear-adjacent cue (fire-fear and similar) |
+| `fear` | Fear-adjacent cue (fire-fear and similar). Fox/Kitsu: one controller flag, not a verb. |
 
 Boss cue tokens (data only; this spec does not implement a boss).
 The pending-plan slot matches `payload.event` (or `payload.kind` plus `payload.event` when the slot set `kind`) without reading `speech`.
@@ -858,6 +858,15 @@ Controller mapping from a tool_call to a wire `action`:
     That id joins the kit. A later `cast` of it expands to two `cast` actions of `a` then `b` (same aim / proj overrides).
     Same pair replaces the row (new name overwrites). Unknown or unlearned ids are dropped.
     Survives controller restart because the file is reloaded on boot.
+13. Fox/Kitsu fire-fear is one controller flag (`runtime/fear.py`), not a tool and not a wire verb.
+    `world_event` `event: fear` (or a fire-shield cue such as `boss_shield` / `fire_shield`) sets it.
+    A `state` snapshot may also set it when `e1.phase` / `e1.shield` / `e1.show_shield` says the Boulder fire shield is up.
+    While the flag is on, a `move` that walks toward the fire is dropped.
+    The controller pulls back (`dx,dy` away from `e1`) and whimpers on `speech` + TTS.
+    Player speech containing 别怕 / 没事 / 我们绕到水边 clears the flag.
+    The controller then sends `move` toward `water-1` (object pos, else the protocol example `[360, 540]`) and an optional brave bark.
+    Do not add a `comfort` tool.
+    Owl and weasel do not take this flag.
 
 The runtime advertises only the bound persona's skill ids on the `cast` tool.
 Do not add one LLM tool per skill.

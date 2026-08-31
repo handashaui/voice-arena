@@ -26,6 +26,7 @@ Object use is one `interact` tool/verb (`target` is an `objects[]` id, optional 
 Do not add drink/smash/look/comfort as verbs.
 岩龟 Boulder is `e1`, rule-driven (charge / fire shield / stun window). Do not drive it with `runtime/trainer.py`.
 Headless boss AI is off unless `--boss-ai` or `VA_BOSS_AI=1`. Proof: `python3 tools/test_cave.py`.
+Kitsu fire-fear is one flag on the fox persona (`runtime/fear.py`). `creature_sense` `fear` (or a fire-shield cue / `e1` phase) sets it; player speech 别怕/没事/绕到水边 clears it and steps toward `water-1`. While on, forward `move` into the fire is dropped. Not a comfort verb.
 Additive wire is documented as **v1.1**; envelope `v` stays integer `1`.
 Playable characters are rows in `personas.json`.
 Windowed play boots poster (`docs/design/boot/hey-kitsu.jpg`) then C 环形 select (`game/boot_flow.gd`); 出战 binds that id as `hello.persona` onto `c1`. Fox display name is **Kitsu**. Headless / `--skip-boot` skips the overlay.
