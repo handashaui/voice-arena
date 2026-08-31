@@ -17,9 +17,10 @@ v1 includes both transports: stdio (NDJSON, logs on stderr) and websocket (one J
 Do not invent new message types for new skills; add a row to `skills.json` and keep using `verb: "cast"`.
 Arena props ride `state.payload.objects[]` (`kind` in `water|trigger|hidden`), not `entities`.
 The magma-cave room spawns `cover-1`, `cover-2`, `water-1`, `stalactite-1`, `hidden-1` (positions in `docs/params.md`).
-World cues the controller must not scrape from chat are `type: "world_event"` (`object_changed`, `creature_sense`, plus `event` tokens such as `boss_charges`).
+World cues the controller must not scrape from chat are `type: "world_event"` (`object_changed`, `creature_sense`, plus `event` tokens such as `boss_charges`, `match_over`).
 The player loop matches `payload.event` against one `plan_when` slot (`runtime/plan.py`) and fires stored tools with no extra LLM turn. Not a wire verb; do not add wait/dodge.
 Player-owned combos are one controller-only `combine` tool (`runtime/combo.py`). Persist `data/combos.json`. `cast` of the new kit id expands to the two source `cast`s. Not a wire verb; do not add fuse/learn/craft.
+Companion memory is controller-only (`runtime/memory.py`). Persist `data/memory.json` (inspect-then-update, not an append log). After `match_over` (or a dropped `c1`/`e1`), inspect player orders + outcome, inject a short 羁绊 block into the persona prompt, and `speech` one recall line. Not a wire verb; do not add remember/recall/bond.
 A new player order or a new `plan_when` replaces the slot; there is no timeout.
 A later `speech_start` epoch bump does not drop a waiting slot.
 Object use is one `interact` tool/verb (`target` is an `objects[]` id, optional `intent` string) in `game/world.gd`.

@@ -45,6 +45,12 @@ Do not copy keys from other projects' `.env` files.
 Player-owned combos persist in `data/combos.json` (controller-only `combine` tool).
 Voice 「把火球和铁抓合成我的招」 writes a kit row; later `cast` of that id fires the two source skills.
 
+Companion memory persists in `data/memory.json` (inspect-then-update, one slot per persona).
+After a Boulder fight (or any `match_over`), player orders plus the outcome land in that file and a short 羁绊 block is injected into the next persona prompt.
+Kitsu also speaks one recall line into the arena bubble.
+More fights raise bond `相识` → `默契` → `羁绊`.
+Not a new verb.
+
 Contract tests (no game, no mic):
 
 ```

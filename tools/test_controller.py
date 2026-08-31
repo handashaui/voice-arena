@@ -32,6 +32,12 @@ from fear import (
 )
 from llm import FakeLlm, Llm, MODEL as LLM_MODEL, BASE_URL as LLM_BASE
 from loop import parse_args, play_turn
+from memory import (
+    MATCH_OVER,
+    CompanionMemory,
+    handle_match_event,
+    bond_name,
+)
 from plan import PLAN_WHEN, PendingPlan, fire_world_event, parse_plan_when
 from script import (
     Script,
@@ -82,6 +88,7 @@ SENSE_EVENTS = (
     "boss_charges",
     "boss_under_stalactite",
     "boss_stunned",
+    "match_over",
 )
 CAVE_OBJECT_IDS = ("cover-1", "water-1", "stalactite-1", "hidden-1")
 
@@ -95,7 +102,22 @@ def test_tools_json():
     check(names.count("interact") == 1, names)
     check(names.count("plan_when") == 1, names)
     check(names.count("combine") == 1, names)
-    for extra in ("drink", "smash", "look", "comfort", "wait", "dodge", "wait_for", "fuse", "learn", "craft"):
+    for extra in (
+        "drink",
+        "smash",
+        "look",
+        "comfort",
+        "wait",
+        "dodge",
+        "wait_for",
+        "fuse",
+        "learn",
+        "craft",
+        "remember",
+        "recall",
+        "bond",
+        "memory",
+    ):
         check(extra not in names, f"extra verb {extra}")
     by_name = {t["function"]["name"]: t["function"] for t in tools}
     cast = by_name["cast"]
@@ -1010,6 +1032,8 @@ def test_v11_protocol_samples():
         "plan_when",
         "combine",
         "data/combos.json",
+        "match_over",
+        "data/memory.json",
         *CAVE_OBJECT_IDS,
     ):
         check(needle in proto, f"protocol.md missing {needle}")
@@ -1195,6 +1219,19 @@ def test_v11_protocol_samples():
                 "event": "hidden",
                 "actor": "c1",
                 "object": "hidden-1",
+            },
+        },
+        {
+            "v": 1,
+            "type": "world_event",
+            "id": "g-000911",
+            "tick": 2700,
+            "t_ms": 1756560007000,
+            "payload": {
+                "kind": "creature_sense",
+                "event": "match_over",
+                "actor": "e1",
+                "source": "c1",
             },
         },
     ]
@@ -1768,6 +1805,28 @@ def _fear_geo():
     }
 
 
+def _fight_state(*, c1_hp=80.0, e1_hp=0.0, c1_state="idle", e1_state="dead"):
+    return {
+        "arena": {"w": 1280, "h": 720},
+        "entities": [
+            {
+                "id": "c1",
+                "type": "creature",
+                "hp": c1_hp,
+                "hp_max": 100,
+                "state": c1_state,
+            },
+            {
+                "id": "e1",
+                "type": "creature",
+                "hp": e1_hp,
+                "hp_max": 400,
+                "state": e1_state,
+            },
+        ],
+    }
+
+
 def _move_payloads(bus: Bus):
     return [
         m["payload"]
@@ -1927,6 +1986,109 @@ async def test_kitsu_fire_fear_and_comfort():
         await stub.wait()
 
 
+def test_memory_two_fights_recall():
+    check(bond_name(1) == "相识", bond_name(1))
+    check(bond_name(2) == "默契", bond_name(2))
+    check(bond_name(3) == "羁绊", bond_name(3))
+    with tempfile.TemporaryDirectory() as td:
+        path = Path(td) / "memory.json"
+        book = CompanionMemory(path)
+        script = Script("fox")
+        script.apply_memory(book)
+        check("冲上去用火球" not in script.system, script.system)
+        check("场次 " not in script.system, script.system)
+
+        book.note_order("冲上去用火球")
+        row = book.record_fight("fox", state=_fight_state())
+        check(row["fights"] == 1, row)
+        check(row["bond"] == "相识", row)
+        check(row["last"]["orders"] == ["冲上去用火球"], row)
+        check(row["last"]["outcome"] == "win", row)
+        check(path.is_file(), path)
+
+        fight2 = Script("fox")
+        fight2.apply_memory(book)
+        prompt2 = fight2.messages()[0]["content"]
+        check("冲上去用火球" in prompt2, prompt2)
+        check("相识" in prompt2, prompt2)
+        check("上一场" in prompt2, prompt2)
+        check(fight2.system == prompt2, "system and messages[0] must match")
+
+        book.note_order("等它冲过来你就闪开")
+        row2 = book.record_fight("fox", state=_fight_state(c1_hp=40.0))
+        check(row2["fights"] == 2, row2)
+        check(row2["bond"] == "默契", row2)
+        check("等它冲过来你就闪开" in row2["last"]["orders"], row2)
+
+        restarted = CompanionMemory(path)
+        fight3 = Script("fox")
+        fight3.apply_memory(restarted)
+        prompt3 = fight3.messages()[0]["content"]
+        check("冲上去用火球" in prompt3, prompt3)
+        check("等它冲过来你就闪开" in prompt3, prompt3)
+        check("默契" in prompt3, prompt3)
+        check("场次 2" in prompt3, prompt3)
+        spoken = restarted.spoken_recall("fox")
+        check("等它冲过来你就闪开" in spoken, spoken)
+        check("羁绊更深了" in spoken, spoken)
+    print("ok two-fight companion memory recall in second prompt")
+
+
+async def test_memory_match_over_speaks_recall():
+    port = free_port()
+    stub = await asyncio.create_subprocess_exec(
+        sys.executable,
+        str(ROOT / "tools" / "stub_bus.py"),
+        "--ws",
+        "--port",
+        str(port),
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    bus = Bus("ws", url=f"ws://127.0.0.1:{port}", actor="c1")
+    with tempfile.TemporaryDirectory() as td:
+        path = Path(td) / "memory.json"
+        book = CompanionMemory(path)
+        script = Script("fox")
+        book.note_order("冲上去用火球")
+        bus.latest_state = _fight_state()
+        speeches = []
+
+        async def speak(text):
+            speeches.append(text)
+            await bus.send_speech(text, 1)
+
+        try:
+            await bus.start()
+            row = await handle_match_event(
+                bus,
+                book,
+                script,
+                {"kind": "creature_sense", "event": MATCH_OVER, "actor": "e1", "source": "c1"},
+                1,
+                speak=speak,
+            )
+            check(row is not None and row["fights"] == 1, row)
+            check("冲上去用火球" in script.system, script.system)
+            check(speeches and "冲上去用火球" in speeches[0], speeches)
+            types = [m.get("type") for m in bus.sent]
+            check("speech" in types, types)
+            again = await handle_match_event(
+                bus,
+                book,
+                script,
+                {"kind": "creature_sense", "event": MATCH_OVER, "actor": "e1", "source": "c1"},
+                1,
+                speak=speak,
+            )
+            check(again is None, "second match_over must not double-count")
+            check(book.for_persona("fox")["fights"] == 1, book.for_persona("fox"))
+            print("ok match_over speaks a recall of the player line")
+        finally:
+            await bus.close()
+            stub.kill()
+            await stub.wait()
+
+
 async def main():
     test_tools_json()
     test_v11_protocol_samples()
@@ -1936,6 +2098,7 @@ async def main():
     test_plan_when_parse_and_slot()
     test_combine_parse_and_persist()
     test_fear_gate()
+    test_memory_two_fights_recall()
     test_compact_world()
     test_persona_flag()
     test_trainer_args()
@@ -1955,6 +2118,7 @@ async def main():
     await test_plan_when_replaced_by_new_player_order()
     await test_combine_then_cast_sequence()
     await test_kitsu_fire_fear_and_comfort()
+    await test_memory_match_over_speaks_recall()
     await test_trainer_e1_tick_jsonl()
     await test_trainer_cli_once_stub()
     print("all tests passed")
