@@ -25,6 +25,7 @@ const MOVE_BURST_PX := 140.0
 const FLY_SPEED := SPEED_SLOW
 const KNOCKBACK_DECAY := 800.0
 const SPEECH_SECS := 2.5
+const GRAB_SECS := 0.55
 const HP_DEFAULT := 100.0
 const MP_DEFAULT := 50.0
 
@@ -59,6 +60,8 @@ var _stun_left := 0.0
 var _charge_idle := 0.0
 var _knockback := Vector2.ZERO
 var _speech_left := 0.0
+var _grab_left := 0.0
+var _bars: Node2D
 var _arena := Vector2(1280.0, 720.0)
 var _radius := BODY_RADIUS
 var _textures := {}
@@ -111,27 +114,27 @@ func _ready() -> void:
 	cs.shape = circle
 	add_child(cs)
 
-	var bars := Node2D.new()
-	bars.position = Vector2(-20.0, -36.0)
-	add_child(bars)
+	_bars = Node2D.new()
+	_bars.position = Vector2(-20.0, -36.0)
+	add_child(_bars)
 	var hp_bg := ColorRect.new()
 	hp_bg.size = Vector2(40.0, 5.0)
 	hp_bg.color = Color(0.12, 0.12, 0.12, 0.85)
-	bars.add_child(hp_bg)
+	_bars.add_child(hp_bg)
 	_hp_fill = ColorRect.new()
 	_hp_fill.size = Vector2(40.0, 5.0)
 	_hp_fill.color = Color(0.85, 0.25, 0.22)
-	bars.add_child(_hp_fill)
+	_bars.add_child(_hp_fill)
 	var mp_bg := ColorRect.new()
 	mp_bg.position = Vector2(0.0, 6.0)
 	mp_bg.size = Vector2(40.0, 4.0)
 	mp_bg.color = Color(0.12, 0.12, 0.12, 0.85)
-	bars.add_child(mp_bg)
+	_bars.add_child(mp_bg)
 	_mp_fill = ColorRect.new()
 	_mp_fill.position = Vector2(0.0, 6.0)
 	_mp_fill.size = Vector2(40.0, 4.0)
 	_mp_fill.color = Color(0.25, 0.55, 0.95)
-	bars.add_child(_mp_fill)
+	_bars.add_child(_mp_fill)
 
 	_name_label = Label.new()
 	_name_label.text = display_name if display_name != "" else eid
@@ -249,9 +252,27 @@ func finish_dash(up_kick: bool) -> void:
 		cstate = "idle"
 
 
+func play_grab() -> void:
+	_grab_left = GRAB_SECS
+	_refresh_visuals()
+
+
+func is_grabbing() -> bool:
+	return _grab_left > 0.0
+
+
+func set_bars_visible(on: bool) -> void:
+	if _bars:
+		_bars.visible = on
+
+
 func _physics_process(delta: float) -> void:
 	_tick_cd(delta)
 	_tick_speech(delta)
+	if _grab_left > 0.0:
+		_grab_left -= delta
+		if _grab_left < 0.0:
+			_grab_left = 0.0
 	if _tick_dash(delta):
 		_clamp_arena()
 		_refresh_visuals()
@@ -522,7 +543,7 @@ func export_entity() -> Dictionary:
 	var cd_out := {}
 	for k in cd.keys():
 		cd_out[str(k)] = float(cd[k])
-	return {
+	var out := {
 		"id": eid,
 		"type": "creature",
 		"team": team,
@@ -540,6 +561,9 @@ func export_entity() -> Dictionary:
 		"fly": can_fly,
 		"jump": can_jump,
 	}
+	if _grab_left > 0.0:
+		out["pose"] = "grab"
+	return out
 
 
 func _die() -> void:
@@ -631,8 +655,9 @@ func tick_locomotion(delta: float, vel: Vector2, state: String, face: Vector2) -
 
 
 func _refresh_visuals() -> void:
+	var vis := "grabbing" if _grab_left > 0.0 else cstate
 	if is_instance_valid(_loco) and _loco.has_method("tick"):
-		_loco.tick(get_physics_process_delta_time(), velocity, cstate, facing, _hopping)
+		_loco.tick(get_physics_process_delta_time(), velocity, vis, facing, _hopping)
 	if is_instance_valid(_loco):
 		# 3/4: south (higher y) is nearer; fly/hop sits off the floor.
 		var depth := clampf(position.y / maxf(_arena.y, 1.0), 0.0, 1.0)

@@ -19,6 +19,7 @@ tools/play.sh --stack current
 
 `--stack current|fast` loads `configs/stacks/<name>.yaml` (default `current`).
 `--stub` talks to `tools/stub_bus.py` instead of Godot.
+`files` is controller-only (sandbox `data/desktop`). `scene` is a wire verb (cave <-> desktop).
 `--text` injects one command and skips mic / VAD / ASR.
 `--persona fox|owl|weasel` selects kit + prompt (default `fox`).
 TTS voices live in `contracts/voices.json`.

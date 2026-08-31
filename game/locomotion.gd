@@ -122,6 +122,8 @@ func tick(delta: float, velocity: Vector2, cstate: String, facing: Vector2, hopp
 			_anticipate = ANTICIPATE_SECS
 		if clip == "walk" and want != "walk" and cstate != "dead":
 			_settle = SETTLE_SECS
+		if want == "grab":
+			_gait = 0.0
 		clip = want
 		frame_index = 0
 	_was_moving = walking
@@ -149,7 +151,7 @@ func tick(delta: float, velocity: Vector2, cstate: String, facing: Vector2, hopp
 	_flip = (facing.x < 0.0) == _native_right
 	if is_instance_valid(_sprite):
 		_sprite.flip_h = _flip
-	_advance_frame(cstate)
+	_advance_frame(cstate, delta)
 	_update_deform(walking, cstate, spd, hopping or velocity.y < -40.0)
 
 
@@ -161,6 +163,8 @@ func _clip_for(cstate: String, walking: bool) -> String:
 			return _first_existing(["charging", "idle"])
 		"casting":
 			return _first_existing(["casting", "idle"])
+		"grabbing":
+			return _first_existing(["grab", "casting", "idle"])
 		"stunned":
 			return _first_existing(["idle"])
 		"resting":
@@ -179,7 +183,7 @@ func _first_existing(keys: Array) -> String:
 	return "idle"
 
 
-func _advance_frame(cstate: String) -> void:
+func _advance_frame(cstate: String, delta: float = 0.016) -> void:
 	var frames = _clips.get(clip, [])
 	if not (frames is Array) or frames.size() == 0:
 		return
@@ -188,6 +192,12 @@ func _advance_frame(cstate: String) -> void:
 		frame_index = int(floor(_gait * float(n))) % n
 	elif clip == "idle":
 		frame_index = int(floor(_breath * float(n))) % n
+	elif clip == "grab":
+		_gait = minf(1.0, _gait + delta / 0.55)
+		if n <= 1:
+			frame_index = 0
+		else:
+			frame_index = clampi(int(floor(_gait * float(n) - 0.0001)), 0, n - 1)
 	elif cstate == "charging" and n > 1:
 		frame_index = int(floor(_breath * float(n))) % n
 	else:

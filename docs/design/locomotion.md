@@ -19,6 +19,7 @@ Idle is a 2-4 frame breath, or a procedural breath on the idle still.
 Start: ~90ms anticipate squash. Stop: ~120ms settle.
 Dust puffs on footfalls. Creatures y-sort by `position.y`.
 Walk frames live at `docs/design/concept-art/keyed/pixel-{fox,wolf}-walk-00..03.png`.
+Grab/bite is a two-frame one-shot at `pixel-fox-grab-00.png` / `pixel-fox-grab-01.png`, played while `play_grab()` is live. It is presentation-only; wire `state` stays `idle`/`moving` unless a combat verb is also in flight.
 They are company-gateway restyles of pose edits from the keyed stills (video harvest was ZDR-blocked).
 Headless proof: `tools/test_locomotion.sh`. Samples: `docs/design/locomotion/`.
 

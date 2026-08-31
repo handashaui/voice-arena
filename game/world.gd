@@ -4,8 +4,14 @@ const ARENA_W := 1280.0
 const ARENA_H := 720.0
 const ARENA := {"w": 1280, "h": 720, "origin": "top_left", "y_down": true, "unit": "px"}
 const ORIGIN_OFFSET := 32.0
-const VERBS := ["move", "stop", "charge", "rest", "cast", "interact"]
+const VERBS := ["move", "stop", "charge", "rest", "cast", "interact", "scene"]
 const DEFAULT_PERSONA := "fox"
+const SCENE_CAVE := "cave"
+const SCENE_DESKTOP := "desktop"
+const DESK_PERCH := Vector2(1040.0, 500.0)
+const DESK_NOTES_POS := Vector2(620.0, 500.0)
+const DESK_LETTER_POS := Vector2(540.0, 530.0)
+const DESK_OUTBOX_POS := Vector2(800.0, 430.0)
 const BOSS_ID := "e1"
 const BOSS_HP := 400.0
 const BOSS_RADIUS := 36.0
@@ -66,6 +72,14 @@ var _boss_phase := "idle"
 var _boss_phase_left := 0.0
 var _boss_hold := 0.0
 var _boss_under_sent := false
+var scene_id := SCENE_CAVE
+var _arena_map: Node
+var _desktop_map: Node
+var _desk_files_root: Node2D
+var _desk_files := {}
+var _tex_file: Texture2D
+var _cave_pos := Vector2(200.0, 360.0)
+var _have_cave_pos := false
 
 
 func _ready() -> void:
@@ -76,6 +90,7 @@ func _ready() -> void:
 	_load_skills()
 	_load_personas()
 	_load_art()
+	_build_desktop()
 	_parse_boss_ai()
 	_spawn_creatures()
 	_spawn_cave_objects()
@@ -120,14 +135,17 @@ func _build_arena() -> void:
 				spr.scale = Vector2(ARENA_W / sz.x, ARENA_H / sz.y)
 		spr.z_index = -10
 		add_child(spr)
+		_arena_map = spr
 	else:
 		printerr("va-bus: no arena map texture, using ColorRect floor")
 		var bg := ColorRect.new()
+		bg.name = "ArenaMap"
 		bg.color = Color(0.07, 0.09, 0.14, 1)
 		bg.size = Vector2(ARENA_W, ARENA_H)
 		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bg.z_index = -10
 		add_child(bg)
+		_arena_map = bg
 		var floor := ColorRect.new()
 		floor.color = Color(0.11, 0.14, 0.20, 1)
 		floor.position = Vector2(16, 16)
@@ -302,8 +320,10 @@ func _load_art() -> void:
 		"walk": _load_clip(d, "pixel-fox-walk", hero_idle),
 		"charging": [_load_tex(d.path_join("pixel-charge.png"), Color(1.0, 0.45, 0.15))],
 		"casting": [_load_tex(d.path_join("pixel-cast.png"), Color(1.0, 0.6, 0.2))],
+		"grab": _load_clip(d, "pixel-fox-grab", hero_idle),
 		"dead": [_load_tex(d.path_join("pixel-down.png"), Color(0.5, 0.35, 0.25))],
 	}
+	_tex_file = _load_tex(d.path_join("pixel-file.png"), Color(0.93, 0.88, 0.72))
 	_tex_enemy = {
 		"idle": _load_clip(d, "pixel-wolf-idle", enemy_idle),
 		"walk": _load_clip(d, "pixel-wolf-walk", enemy_idle),
@@ -514,10 +534,12 @@ func apply_action(payload: Dictionary, bound_actor: String) -> Dictionary:
 	if actor_id == "":
 		actor_id = bound_actor
 	if not VERBS.has(verb):
-		return _ack(false, verb, epoch, actor_id, "unknown_verb", "verb not in the six")
+		return _ack(false, verb, epoch, actor_id, "unknown_verb", "verb not in the catalog")
 	if not creatures.has(actor_id):
 		return _ack(false, verb, epoch, actor_id, "unknown_entity", "actor not in world")
 	var c = creatures[actor_id]
+	if verb == "scene":
+		return _verb_scene(c, payload, epoch)
 	if c.cstate == "dead" and verb != "":
 		return _ack(false, verb, epoch, actor_id, "dead", "actor is dead")
 	if c.cstate == "stunned":
@@ -538,7 +560,7 @@ func apply_action(payload: Dictionary, bound_actor: String) -> Dictionary:
 			return _verb_cast(c, payload, epoch)
 		"interact":
 			return _verb_interact(c, payload, epoch)
-	return _ack(false, verb, epoch, actor_id, "unknown_verb", "verb not in the six")
+	return _ack(false, verb, epoch, actor_id, "unknown_verb", "verb not in the catalog")
 
 
 func _verb_move(c, p: Dictionary, epoch: int) -> Dictionary:
@@ -953,7 +975,13 @@ func export_state() -> Dictionary:
 			"state": "idle",
 			"size": [w["size"].x, w["size"].y],
 		})
-	return {"dt": _last_dt, "arena": ARENA.duplicate(), "entities": entities, "objects": _export_objects()}
+	return {
+		"dt": _last_dt,
+		"arena": ARENA.duplicate(),
+		"scene": scene_id,
+		"entities": entities,
+		"objects": _export_objects(),
+	}
 
 
 func _verb_interact(c, p: Dictionary, epoch: int) -> Dictionary:
@@ -967,6 +995,167 @@ func _verb_interact(c, p: Dictionary, epoch: int) -> Dictionary:
 	var intent := str(p.get("intent", "")).strip_edges().to_lower()
 	_apply_interact(c, objects[target], intent)
 	return _ack(true, "interact", epoch, c.eid, "", "")
+
+
+func _verb_scene(c, p: Dictionary, epoch: int) -> Dictionary:
+	var dest := str(p.get("scene", "")).strip_edges().to_lower()
+	var pose := str(p.get("pose", "")).strip_edges().to_lower()
+	if dest == "":
+		dest = scene_id
+	if dest != SCENE_CAVE and dest != SCENE_DESKTOP:
+		return _ack(false, "scene", epoch, c.eid, "bad_args", "scene must be cave or desktop")
+	if dest != scene_id:
+		_apply_scene(dest)
+	if pose == "grab":
+		if c.has_method("play_grab"):
+			c.play_grab()
+		_nudge_desk_file(str(p.get("src", "")), str(p.get("dest", "")))
+	return _ack(true, "scene", epoch, c.eid, "", "")
+
+
+func _apply_scene(dest: String) -> void:
+	scene_id = dest
+	var desk := dest == SCENE_DESKTOP
+	if _arena_map:
+		_arena_map.visible = not desk
+	if _desktop_map:
+		_desktop_map.visible = desk
+	if _desk_files_root:
+		_desk_files_root.visible = desk
+	var c1 = creatures.get("c1")
+	var e1 = creatures.get(BOSS_ID)
+	if desk:
+		if c1:
+			if not _have_cave_pos:
+				_cave_pos = c1.position
+				_have_cave_pos = true
+			c1.apply_stop()
+			c1.position = DESK_PERCH
+			if c1.has_method("set_bars_visible"):
+				c1.set_bars_visible(false)
+			if c1.can_jump:
+				c1.apply_hop(0.0)
+		if e1:
+			e1.visible = false
+			e1.apply_stop()
+		if _hud:
+			_hud.text = "va-bus v1  desk pet"
+	else:
+		if c1:
+			c1.apply_stop()
+			c1.position = _cave_pos
+			if c1.has_method("set_bars_visible"):
+				c1.set_bars_visible(true)
+			if c1.can_jump:
+				c1.apply_hop(0.0)
+		if e1:
+			e1.visible = true
+		if _hud:
+			_hud.text = "va-bus v1  persona=%s" % _player_persona
+	_tick_object_visuals()
+
+
+func _nudge_desk_file(src: String, dest: String) -> void:
+	if _desk_files_root == null or not _desk_files_root.visible:
+		return
+	var key := src.get_file() if src != "" else "notes.txt"
+	if key == "":
+		key = "notes.txt"
+	if not _desk_files.has(key):
+		for k in _desk_files.keys():
+			if str(k) == key or src.ends_with(str(k)):
+				key = str(k)
+				break
+	if not _desk_files.has(key):
+		return
+	var n: Node2D = _desk_files[key]
+	var target := DESK_OUTBOX_POS
+	if dest != "" and dest.find("outbox") < 0 and dest.find("inbox") >= 0:
+		target = DESK_LETTER_POS
+	n.position = target
+	n.z_index = int(target.y)
+	for child in n.get_children():
+		if child is Label and dest != "":
+			(child as Label).text = dest.get_file()
+
+
+func _load_desktop_map() -> Texture2D:
+	var path := _design_dir().path_join("desktop/desk.jpg")
+	if not FileAccess.file_exists(path):
+		return null
+	var img := Image.new()
+	if img.load(path) != OK:
+		printerr("va-bus: failed to load desktop map %s" % path)
+		return null
+	printerr("va-bus: desktop map %s %dx%d" % [path, img.get_width(), img.get_height()])
+	return ImageTexture.create_from_image(img)
+
+
+func _build_desktop() -> void:
+	var tex := _load_desktop_map()
+	if tex != null:
+		var spr := Sprite2D.new()
+		spr.name = "DesktopMap"
+		spr.texture = tex
+		spr.centered = false
+		spr.position = Vector2.ZERO
+		spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		var sz := tex.get_size()
+		if sz.x > 0.0 and sz.y > 0.0:
+			if abs(sz.x - ARENA_W) < 2.0 and abs(sz.y - ARENA_H) < 2.0:
+				spr.scale = Vector2.ONE
+			else:
+				spr.scale = Vector2(ARENA_W / sz.x, ARENA_H / sz.y)
+		spr.z_index = -9
+		spr.visible = false
+		add_child(spr)
+		_desktop_map = spr
+	else:
+		var bg := ColorRect.new()
+		bg.name = "DesktopMap"
+		bg.color = Color(0.42, 0.30, 0.18, 1)
+		bg.size = Vector2(ARENA_W, ARENA_H)
+		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bg.z_index = -9
+		bg.visible = false
+		add_child(bg)
+		_desktop_map = bg
+	_desk_files_root = Node2D.new()
+	_desk_files_root.name = "DeskFiles"
+	_desk_files_root.visible = false
+	_desk_files_root.z_index = 4
+	add_child(_desk_files_root)
+	_spawn_desk_file("notes.txt", DESK_NOTES_POS)
+	_spawn_desk_file("letter.txt", DESK_LETTER_POS)
+
+
+func _spawn_desk_file(fname: String, pos: Vector2) -> void:
+	var n := Node2D.new()
+	n.name = fname
+	n.position = pos
+	n.z_index = int(pos.y)
+	var spr := Sprite2D.new()
+	spr.texture = _tex_file
+	spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	spr.centered = true
+	if _chroma:
+		spr.material = _chroma
+	if spr.texture:
+		var h := float(spr.texture.get_height())
+		if h > 0.0:
+			var s := 48.0 / h
+			spr.scale = Vector2(s, s)
+	n.add_child(spr)
+	var lab := Label.new()
+	lab.text = fname
+	lab.position = Vector2(-36.0, 22.0)
+	lab.add_theme_font_size_override("font_size", 12)
+	lab.add_theme_color_override("font_color", Color(0.95, 0.93, 0.88))
+	lab.add_theme_color_override("font_outline_color", Color(0.08, 0.05, 0.02))
+	lab.add_theme_constant_override("outline_size", 4)
+	n.add_child(lab)
+	_desk_files_root.add_child(n)
+	_desk_files[fname] = n
 
 
 func _apply_interact(_actor, obj: Dictionary, intent: String) -> void:
@@ -1194,10 +1383,14 @@ func _triangle_sprite(w: float, h: float, color: Color) -> Sprite2D:
 
 
 func _tick_object_visuals() -> void:
+	var desk := scene_id == SCENE_DESKTOP
 	for oid in objects.keys():
 		var o: Dictionary = objects[oid]
 		var node: Node2D = o.get("node")
 		if node == null:
+			continue
+		if desk:
+			node.visible = false
 			continue
 		node.visible = bool(o.get("visible", true))
 		if str(o.get("state", "")) == "smashed":
@@ -1294,6 +1487,8 @@ func _boss_try_smash_covers(c) -> void:
 
 
 func _tick_boss(delta: float) -> void:
+	if scene_id == SCENE_DESKTOP:
+		return
 	var boss = creatures.get(BOSS_ID)
 	if boss == null:
 		return

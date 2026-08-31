@@ -30,6 +30,7 @@ from fear import (
     is_comfort,
     move_approaches_fire,
 )
+from files import FILES, apply_files, parse_files, sandbox_root
 from llm import FakeLlm, Llm, MODEL as LLM_MODEL, BASE_URL as LLM_BASE
 from loop import parse_args, play_turn
 from memory import (
@@ -78,7 +79,7 @@ def free_port() -> int:
 
 
 COMBAT_TOOLS = ["move", "stop", "charge", "rest", "cast"]
-TOOL_NAMES = COMBAT_TOOLS + ["interact", "plan_when", "combine"]
+TOOL_NAMES = COMBAT_TOOLS + ["interact", "plan_when", "combine", "files", "scene"]
 OBJECT_KINDS = ("water", "trigger", "hidden")
 OBJECT_EVENTS = ("smashed", "revealed", "wet", "triggered")
 SENSE_EVENTS = (
@@ -102,6 +103,8 @@ def test_tools_json():
     check(names.count("interact") == 1, names)
     check(names.count("plan_when") == 1, names)
     check(names.count("combine") == 1, names)
+    check(names.count("files") == 1, names)
+    check(names.count("scene") == 1, names)
     for extra in (
         "drink",
         "smash",
@@ -117,6 +120,10 @@ def test_tools_json():
         "recall",
         "bond",
         "memory",
+        "grab",
+        "enter",
+        "leave",
+        "file_move",
     ):
         check(extra not in names, f"extra verb {extra}")
     by_name = {t["function"]["name"]: t["function"] for t in tools}
@@ -155,6 +162,14 @@ def test_tools_json():
     required_c = combine["parameters"].get("required") or []
     check("a" in required_c and "b" in required_c, required_c)
     check("火球" in combine["description"] or "fireball" in combine["description"], combine["description"])
+    files_fn = by_name["files"]
+    fprops = files_fn["parameters"]["properties"]
+    check("op" in fprops and "src" in fprops and "dest" in fprops, fprops)
+    check("沙盒" in files_fn["description"] or "desktop" in files_fn["description"], files_fn["description"])
+    scene_fn = by_name["scene"]
+    sprops = scene_fn["parameters"]["properties"]
+    check("scene" in sprops, sprops)
+    check("desktop" in scene_fn["description"] and "cave" in scene_fn["description"], scene_fn["description"])
     print("ok tools.json")
 
 
@@ -252,6 +267,10 @@ def test_persona_library():
         check("不要自己 plan_when" in sys_prompt, sys_prompt)
         check("combine" in sys_prompt, sys_prompt)
         check("不要自己 combine" in sys_prompt, sys_prompt)
+        check("files" in sys_prompt, sys_prompt)
+        check("不要自己 files" in sys_prompt, sys_prompt)
+        check("scene" in sys_prompt, sys_prompt)
+        check("不要自己 scene" in sys_prompt, sys_prompt)
     fox_prompt = Script("fox").system
     check("别怕" in fox_prompt, fox_prompt)
     check("火盾" in fox_prompt or "火" in fox_prompt, fox_prompt)
@@ -317,6 +336,23 @@ def test_bind():
         is None,
         "combine is not a wire verb",
     )
+    check(
+        bind_tool_call("files", {"op": "move", "src": "notes.txt", "dest": "outbox"}, 2, "c1", facing)
+        is None,
+        "files is not a wire verb",
+    )
+    scene = bind_tool_call("scene", {"scene": "desktop"}, 2, "c1", facing)
+    check(scene == {"verb": "scene", "epoch": 2, "actor": "c1", "scene": "desktop"}, scene)
+    grab = bind_tool_call(
+        "scene",
+        {"scene": "desktop", "pose": "grab", "src": "notes.txt", "dest": "outbox/notes.txt"},
+        2,
+        "c1",
+        facing,
+    )
+    check(grab["pose"] == "grab", grab)
+    check(grab["src"] == "notes.txt", grab)
+    check(bind_tool_call("scene", {"scene": "moon"}, 2, "c1", facing) is None, "unknown scene")
 
     dropped = bind_tool_call(
         "cast",
@@ -370,7 +406,11 @@ def test_compact_world():
     check("enemy id=e1" in text, text)
     check("1280x720" in text, text)
     check("object id=water-1 kind=water" in text, text)
+    check("scene=cave" in text, text)
     check("hidden-1" not in text, text)
+    desk = dict(state)
+    desk["scene"] = "desktop"
+    check("scene=desktop" in compact_world(desk, "c1"), compact_world(desk, "c1"))
     as_e1 = compact_world(state, "e1")
     check("YOU id=e1" in as_e1, as_e1)
     check("enemy id=c1" in as_e1, as_e1)
@@ -1259,6 +1299,16 @@ def test_v11_protocol_samples():
     _check_envelope(action, "action")
     check(action["payload"]["verb"] == "interact", action)
     check(action["payload"]["target"] == "cover-1", action)
+    scene_action = {
+        "v": 1,
+        "type": "action",
+        "id": "c-000016",
+        "t_ms": 1756560002200,
+        "payload": {"verb": "scene", "epoch": 4, "actor": "c1", "scene": "desktop", "pose": "grab"},
+    }
+    _check_envelope(scene_action, "action")
+    check(scene_action["payload"]["verb"] == "scene", scene_action)
+    check(scene_action["payload"]["scene"] == "desktop", scene_action)
     print("ok v1.1 protocol samples")
 
 
@@ -1641,6 +1691,55 @@ def test_combine_parse_and_persist():
         check(same is None, "reject identical pair")
         check(kit2 == kit, "learn must not mutate caller kit")
     print("ok combine parse + persist")
+
+
+def test_files_parse_and_move():
+    listed = parse_files({"op": "list"})
+    check(listed == {"op": "list"}, listed)
+    moved = parse_files({"src": "notes.txt", "dest": "outbox"})
+    check(moved == {"op": "move", "src": "notes.txt", "dest": "outbox"}, moved)
+    grab = parse_files({"op": "grab", "src": "notes.txt"})
+    check(grab and grab["op"] == "move" and grab["dest"] == "outbox", grab)
+    check(parse_files({"op": "move"}) is None, "move needs src")
+    check(parse_files({"op": "explode"}) is None, "unknown op")
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        (root / "notes.txt").write_text("hello\n", encoding="utf-8")
+        (root / "outbox").mkdir()
+        os.environ["VA_DESKTOP_SANDBOX"] = str(root)
+        try:
+            check(sandbox_root() == root.resolve(), sandbox_root())
+            listed = apply_files({"op": "list"})
+            check(listed["ok"] is True, listed)
+            check("notes.txt" in listed["files"], listed)
+            result = apply_files({"op": "move", "src": "notes.txt", "dest": "outbox"})
+            check(result["ok"] is True, result)
+            check(result["src"] == "notes.txt", result)
+            check(result["dest"] == "outbox/notes.txt", result)
+            check(not (root / "notes.txt").exists(), "src still there")
+            check((root / "outbox" / "notes.txt").read_text(encoding="utf-8") == "hello\n", "dest missing")
+
+            escaped = apply_files({"op": "move", "src": "../secret.txt", "dest": "outbox"})
+            check(escaped["ok"] is False, escaped)
+
+            named_src = Path(td) / "named.txt"
+            named_src.write_text("named\n", encoding="utf-8")
+            named = apply_files({"op": "move", "src": str(named_src), "dest": "outbox"})
+            check(named["ok"] is True, named)
+            check((root / "outbox" / "named.txt").is_file(), named)
+
+            outside = Path(td) / "elsewhere"
+            outside.mkdir()
+            (root / "outbox" / "named.txt").write_text("named\n", encoding="utf-8")
+            to_named = apply_files(
+                {"op": "move", "src": "outbox/named.txt", "dest": str(outside / "named.txt")}
+            )
+            check(to_named["ok"] is True, to_named)
+            check((outside / "named.txt").read_text(encoding="utf-8") == "named\n", to_named)
+        finally:
+            os.environ.pop("VA_DESKTOP_SANDBOX", None)
+    print("ok files parse + sandbox move")
 
 
 class _CombineLlm:
@@ -2089,6 +2188,94 @@ async def test_memory_match_over_speaks_recall():
             await stub.wait()
 
 
+class _FilesMoveLlm:
+    async def stream(self, messages):
+        yield "好，咬走。"
+        yield {
+            "name": FILES,
+            "arguments": {"op": "move", "src": "notes.txt", "dest": "outbox"},
+        }
+
+    async def aclose(self):
+        return
+
+
+class _SceneLlm:
+    async def stream(self, messages):
+        yield "回桌面。"
+        yield {"name": "scene", "arguments": {"scene": "desktop"}}
+
+    async def aclose(self):
+        return
+
+
+async def test_files_then_scene_grab():
+    port = free_port()
+    stub = await asyncio.create_subprocess_exec(
+        sys.executable,
+        str(ROOT / "tools" / "stub_bus.py"),
+        "--ws",
+        "--port",
+        str(port),
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    bus = Bus("ws", url=f"ws://127.0.0.1:{port}", actor="c1")
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        (root / "notes.txt").write_text("desk\n", encoding="utf-8")
+        (root / "outbox").mkdir()
+        os.environ["VA_DESKTOP_SANDBOX"] = str(root)
+        epoch = {"n": 1}
+
+        def epoch_get():
+            return epoch["n"]
+
+        try:
+            await bus.start()
+            logs = []
+            text = await play_turn(
+                bus,
+                _FilesMoveLlm().stream([]),
+                1,
+                epoch_get,
+                None,
+                False,
+                logs.append,
+            )
+            check("咬" in text, text)
+            check(FILES not in _action_verbs(bus), _action_verbs(bus))
+            check("scene" in _action_verbs(bus), _action_verbs(bus))
+            scenes = [
+                m["payload"]
+                for m in bus.sent
+                if m.get("type") == "action" and m["payload"].get("verb") == "scene"
+            ]
+            check(scenes and scenes[-1].get("scene") == "desktop", scenes)
+            check(scenes[-1].get("pose") == "grab", scenes)
+            check((root / "outbox" / "notes.txt").read_text(encoding="utf-8") == "desk\n", "file not moved")
+            check(not (root / "notes.txt").exists(), "src remains")
+            check(any("files move" in m for m in logs), logs)
+
+            epoch["n"] = 2
+            n_scene = _action_verbs(bus).count("scene")
+            await play_turn(
+                bus,
+                _SceneLlm().stream([]),
+                2,
+                epoch_get,
+                None,
+                False,
+                logs.append,
+            )
+            check(_action_verbs(bus).count("scene") == n_scene + 1, _action_verbs(bus))
+            print("ok files move + scene grab (stub)")
+        finally:
+            os.environ.pop("VA_DESKTOP_SANDBOX", None)
+            await bus.close()
+            stub.kill()
+            await stub.wait()
+
+
 async def main():
     test_tools_json()
     test_v11_protocol_samples()
@@ -2099,6 +2286,7 @@ async def main():
     test_combine_parse_and_persist()
     test_fear_gate()
     test_memory_two_fights_recall()
+    test_files_parse_and_move()
     test_compact_world()
     test_persona_flag()
     test_trainer_args()
@@ -2119,6 +2307,7 @@ async def main():
     await test_combine_then_cast_sequence()
     await test_kitsu_fire_fear_and_comfort()
     await test_memory_match_over_speaks_recall()
+    await test_files_then_scene_grab()
     await test_trainer_e1_tick_jsonl()
     await test_trainer_cli_once_stub()
     print("all tests passed")

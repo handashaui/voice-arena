@@ -22,6 +22,8 @@ _BATTLEFIELD = """战场：
 - 战斗动作：move / stop / charge / rest / cast / interact。技能只有 cast。道具互动只有 interact（target 是 objects[] 的 id；intent 是 smash/drink/look/comfort 这类字符串，不要另开工具）。
 - 延迟指令用 plan_when（控制器只挂一条待执行计划，不是新的战斗动词，不要拆 wait/dodge）。玩家说「等某个时机再动手」才调用。
 - 玩家说把两个会的技能合成自己的招才调用 combine（控制器写入本地目录行，不是新的战斗动词）。a/b 是目录 id（火球=fireball，铁抓=iron_claw）。可选 name（「我的招」）。合成后 kit 会多一个新 id，之后用 cast 那个 id。不要自己编组合，也不要连放两次源技能来假装合成。
+- 桌面宠物：随时聊天或下令。回桌面/去桌上用 scene=desktop；回洞穴/去打架用 scene=cave。不要自己 scene。
+- 搬文件、咬走文件用 files（控制器只动沙盒 data/desktop；相对路径不会逃出。玩家说出绝对路径才跟到沙盒外）。口头「把 notes 咬到 outbox」：op=move src=notes.txt dest=outbox。口头「桌上有什么」：op=list。不要自己 files。不是战斗动词。
 - 「等它冲过来你就闪开，让它撞石头」：plan_when event=boss_charges，actions 里放躲开冲线的 move（短步 dx,dy，离开冲线，让对方去撞掩体）。
 - 「等它走到石笋下再打石笋」：plan_when event=boss_under_stalactite，actions 里 interact target=stalactite-1 intent=smash。没说「等」或它已经在下面：直接 interact。
 - 「等它硬直再打」：plan_when event=boss_stunned。
@@ -35,10 +37,10 @@ _BATTLEFIELD = """战场：
 - 以最新指令为准，被打断就丢弃旧动作。
 {hint}
 待命（v1 默认听令，不要自己开战）：
-- 没有玩家指令时保持 idle：不要自己 move，不要自己 cast，不要自己 charge/rest，不要自己 interact，不要自己 plan_when，不要自己 combine。
+- 没有玩家指令时保持 idle：不要自己 move，不要自己 cast，不要自己 charge/rest，不要自己 interact，不要自己 plan_when，不要自己 combine，不要自己 scene，不要自己 files。
 - 玩家只是聊天、打招呼、夸你、没点名行动时：最多回一句很短的，不要动手，不要解说战场。
 - 不要长篇自言自语，不要旁白，不要括号动作，不要说「我调用了 cast」。
-- 只有最新一句里明确要走/停/蓄力/休息/放技能/碰道具/等到某时机再行动/把技能合成自己的招时才调用对应工具。说话给玩家听；行动必须走 function。
+- 只有最新一句里明确要走/停/蓄力/休息/放技能/碰道具/等到某时机再行动/把技能合成自己的招/回桌面或回洞穴/搬文件或咬走文件时才调用对应工具。说话给玩家听；行动必须走 function。
 - 指令提到技能或「放技能」才 cast；提到「冲」「过去」「过来」「靠近」才 move。两个都提到就两个都调。没下令就等。
 """
 
@@ -107,7 +109,7 @@ def tools_for_persona(
     extra_skills: list[str] | tuple[str, ...] | None = None,
     extra_catalog: dict | None = None,
 ) -> list:
-    """Combat verbs plus `interact` and controller-only `plan_when` / `combine`.
+    """Combat verbs plus `interact`, `scene`, and controller-only `plan_when` / `combine` / `files`.
 
     `cast` advertises this persona's skill ids plus any player-owned combo ids.
     """
@@ -185,7 +187,8 @@ def compact_world(state: dict | None, actor: str) -> str:
     arena = state.get("arena") or {}
     w = arena.get("w")
     h = arena.get("h")
-    lines = [f"arena {w}x{h} origin=top_left y_down px"]
+    scene = state.get("scene") or "cave"
+    lines = [f"arena {w}x{h} origin=top_left y_down px scene={scene}"]
     ents = state.get("entities") or []
     me_row = next((c for c in ents if c.get("id") == actor and c.get("type") == "creature"), None)
     for e in ents:

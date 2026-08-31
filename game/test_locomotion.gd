@@ -16,11 +16,14 @@ func _initialize() -> void:
 	var charge := _blob(Color(1.0, 0.45, 0.15), 48)
 	var cast := _blob(Color(1.0, 0.6, 0.2), 48)
 	var dead := _blob(Color(0.5, 0.35, 0.25), 48)
+	var grab0 := _blob(Color(0.95, 0.5, 0.18), 48)
+	var grab1 := _blob(Color(0.9, 0.42, 0.14), 48)
 	var tex := {
 		"idle": [idle],
 		"walk": [walk0, walk1],
 		"charging": [charge],
 		"casting": [cast],
+		"grab": [grab0, grab1],
 		"dead": [dead],
 	}
 	_c = CreatureScript.new()
@@ -68,6 +71,11 @@ func _run() -> int:
 	c.begin_cast()
 	if str(c.locomotion_clip()) != "casting":
 		fails.append("casting clip, got '%s'" % c.locomotion_clip())
+
+	c.apply_stop()
+	c.play_grab()
+	if str(c.locomotion_clip()) != "grab":
+		fails.append("grab clip, got '%s'" % c.locomotion_clip())
 
 	c.apply_stop()
 	c.can_jump = true

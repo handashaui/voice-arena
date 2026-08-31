@@ -163,5 +163,39 @@
         "additionalProperties": false
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "files",
+      "description": "搬动或查看玩家文件。默认只动仓库 data/desktop 沙盒（notes.txt、inbox/、outbox/）。口头「把 notes 咬到 outbox」：op=move，src=notes.txt，dest=outbox。口头「桌上有哪些文件」：op=list。相对路径不会逃出沙盒。只有玩家说出了绝对路径（/Users/... 或 ~/...）才跟到沙盒外。不是战斗动词，游戏收不到 verb=files；成功后控制器会发 scene=desktop，move 时带 pose=grab。不要自己编路径，不要列出整个家目录。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "op": {"type": "string", "description": "list 或 move（grab/mv 也算 move）。省略当 move"},
+          "src": {"type": "string", "description": "源文件。相对名在沙盒内；绝对路径仅当玩家说了才填"},
+          "dest": {"type": "string", "description": "目标文件或目录。省略则 outbox/"}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "scene",
+      "description": "在岩浆洞洞穴和桌面宠物之间切换。口头「回桌面」「去桌上」：scene=desktop。口头「回洞穴」「去打架」：scene=cave。桌面上随时聊天或下令。切换要接上上一场，不要瞬移解说。pose=grab 只在咬文件时由 files 工具带，不要自己填。不要拆成 enter/leave。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "scene": {"type": "string", "description": "cave 或 desktop"},
+          "pose": {"type": "string", "description": "可选 grab，咬文件时用"},
+          "src": {"type": "string", "description": "可选，files move 的源名，给桌面图标用"},
+          "dest": {"type": "string", "description": "可选，files move 的目标名，给桌面图标用"}
+        },
+        "required": ["scene"],
+        "additionalProperties": false
+      }
+    }
   }
 ]
