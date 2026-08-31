@@ -52,7 +52,8 @@ Headless proof: `python3 tools/test_cave.py` (passes `--boss-ai`). Headless with
 Feel numbers (move 200 px/s, burst 140 px, fireball 400 px/s, hop cap 120 px): `docs/params.md`.
 Arena floor loads `docs/design/arena/layout-f-bowl.jpg`.
 Windowed boot: poster `docs/design/boot/hey-kitsu.jpg` then C 环形 select; 出战 binds `hello.persona`. Headless skips boot.
-Walk/idle/cast cycles load as `pixel-fox-walk-00.png` / `pixel-wolf-walk-00.png` and are trimmed to the opaque silhouette so the clip actually swaps (see `docs/design/locomotion.md`).
+Walk/idle/cast/grab cycles load as `pixel-fox-walk-00.png` / `pixel-fox-grab-00.png` and are trimmed to the opaque silhouette so the clip actually swaps (see `docs/design/locomotion.md`).
+`verb: "scene"` swaps the F-bowl cave for `docs/design/desktop/desk.jpg`. Headless: `python3 tools/test_desktop.py`.
 Locomotion presentation is `locomotion.gd` (shadow, gait bob, clip swap). Headless: `tools/test_locomotion.sh`.
 `--loco-demo` walks both creatures for a few seconds then quits (captain-facing recording).
 Creature placeholders come from the keyed dir (magenta fringe keyed in `chroma_key.gdshader`).

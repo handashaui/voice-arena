@@ -221,3 +221,4 @@ Cycle: growl → charge → (cover smash may stun 3 s) → fire shield → stun 
 | Projectile clash | `game/world.gd` `CLASH_RATIO` / `_tick_clashes`, `game/projectile.gd` |
 | Wire examples | `contracts/protocol.md` (must match this file) |
 | Magma-cave objects / Boulder | `game/world.gd` (`_spawn_cave_objects`, `_tick_boss`, `_verb_interact`). Headless: `python3 tools/test_cave.py`. |
+| Desktop companion / file grab | `runtime/files.py` (sandbox `data/desktop`); `game/world.gd` `_verb_scene`. Headless: `python3 tools/test_desktop.py`. |

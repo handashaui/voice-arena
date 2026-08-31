@@ -16,10 +16,12 @@ Delayed orders are one controller-only tool: `plan_when`. Never a family of `wai
 Player-owned combos are one controller-only tool: `combine`. Never a family of `fuse` / `learn` / `craft` verbs. The new skill is a catalog row; `cast` stays the only skill verb.
 Fox/Kitsu fire-fear is one controller flag (`runtime/fear.py`). Never a `comfort` verb.
 Companion memory is controller-only (`data/memory.json`). Never a family of `remember` / `recall` / `bond` verbs. After `world_event` `match_over`, the controller inspects player orders plus the outcome and injects a short 羁绊 block into the persona prompt.
+Desktop file grab is one controller-only tool: `files`. Never a family of `grab` / `mv` / `file_move` verbs. A success is followed by wire `scene`.
+Cave <-> desktop is one wire verb: `scene`. Never a family of `enter` / `leave`.
 
 Envelope `v` stays integer `1`.
 Receivers still reject any other `v`.
-The additive surface on that same integer is documented as **v1.1**: `state.payload.objects[]`, `type: "world_event"`, `interact`, controller-only `combine`, fox fire-fear, `match_over`, and companion memory.
+The additive surface on that same integer is documented as **v1.1**: `state.payload.objects[]`, `type: "world_event"`, `interact`, `scene`, `state.payload.scene`, controller-only `combine` / `files`, fox fire-fear, `match_over`, and companion memory.
 Unknown fields stay ignored, so a receiver that does not yet read these still accepts the rest of the envelope.
 Do not bump `v` for this surface.
 
@@ -255,10 +257,14 @@ Game → controller, 20 Hz, full snapshot.
         "size": [1280.0, 16.0]
       }
     ],
-    "objects": []
+    "objects": [],
+    "scene": "cave"
   }
 }
 ```
+
+`payload.scene` is v1.1 additive (`cave` default, `desktop` after `verb: "scene"`).
+A v1 receiver that ignores unknown fields still works.
 
 ### Entity object (every entity)
 
@@ -305,6 +311,7 @@ Obstacle `state` is `idle`.
 | `persona` | string | Bound persona id. Empty if none. Unknown fields remain ignored. |
 | `fly` | bool | `locomotion.fly` from the persona row |
 | `jump` | bool | `locomotion.jump` from the persona row. No `jump` verb: `move` with mostly `-y` hops (cap 120 px). |
+| `pose` | string | Optional. `grab` while the bite clip is playing. Omitted otherwise. |
 
 **projectile**
 
@@ -354,7 +361,8 @@ Conventional values: `idle`, `intact`, `smashed`, `hidden`, `revealed`, `wet`, `
 Unknown `state` strings are ignored, not an `error`.
 
 The controller must treat object ids as opaque strings.
-The magma-cave room is the live v1 play space: every `state` snapshot lists those props in `objects[]`.
+The magma-cave room is the default v1 play space (`payload.scene` is `cave`): every `state` snapshot lists those props in `objects[]`.
+`verb: "scene"` with `scene: "desktop"` swaps in the desk-pet overlay; the cave props stay on the wire.
 The rows below are the schema plus the spawned ids.
 The game also spawns a second smashable boulder `cover-2` (`kind: "trigger"`), not shown in this sample array.
 
@@ -603,7 +611,7 @@ Shared action fields:
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `verb` | string | yes | One of `move`, `stop`, `charge`, `rest`, `cast`, `interact` |
+| `verb` | string | yes | One of `move`, `stop`, `charge`, `rest`, `cast`, `interact`, `scene` |
 | `epoch` | int | yes | Controller generation. Game **echoes** it on ack. Game does **not** drop stale epochs. The controller does. |
 | `actor` | string | no | Defaults to the hello bind |
 
@@ -768,6 +776,42 @@ Unknown `target` is `unknown_entity`.
 `interact` is not a skill.
 Skills stay `cast`.
 
+### Verb: `scene` (v1.1, cave <-> desktop)
+
+Switch the live room between the magma-cave and the desk-pet overlay.
+This is the only scene verb.
+Do not add `enter` or `leave`.
+
+```json
+{
+  "verb": "scene",
+  "epoch": 4,
+  "actor": "c1",
+  "scene": "desktop",
+  "pose": "grab",
+  "src": "notes.txt",
+  "dest": "outbox/notes.txt"
+}
+```
+
+```json
+{"verb": "scene", "epoch": 4, "scene": "cave"}
+```
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `scene` | string | yes | `cave` \| `desktop` |
+| `pose` | string | no | `grab` plays the bite clip. The controller sets this after a `files` move. |
+| `src` | string | no | File name for the desk icon. Presentation only. |
+| `dest` | string | no | File name / folder for the desk icon. Presentation only. |
+
+Unknown `scene` → `bad_args`.
+`scene` is allowed while stunned (it is not a combat verb).
+The game reports the live room on every `state` as `payload.scene` (`cave` default).
+Unknown receivers ignore the field.
+
+`files` is **not** a wire verb. See LLM tools.
+
 ## Projectile / skill descriptors
 
 Each `skills.json` row has a `kind`. `cast` stays the only skill verb.
@@ -835,17 +879,24 @@ Delayed orders are one more **controller-only** tool: `plan_when`.
 It is not a wire verb. The game never sees `verb: "plan_when"`.
 Player-owned combos are one more **controller-only** tool: `combine`.
 It is not a wire verb. The game never sees `verb: "combine"`.
+Desktop file grab is one more **controller-only** tool: `files`.
+It is not a wire verb. The game never sees `verb: "files"`.
+Cave <-> desktop is one more wire tool/verb: `scene`.
 Do not add `move_to` and `move_dir` as two tools.
 Do not add `fireball` as a tool.
 Do not add `drink` / `smash` / `look` / `comfort` as tools or verbs.
 Do not add `wait` / `dodge` / `wait_for` as tools or verbs.
 Do not add `fuse` / `learn` / `craft` as tools or verbs.
 Do not add `remember` / `recall` / `bond` as tools or verbs.
+Do not add `grab` / `mv` / `file_move` as tools or verbs.
+Do not add `enter` / `leave` as tools or verbs.
 
 The LLM tool argument names for combat and `interact` are a thin mapping onto the wire `action` payload.
 They are not a second protocol.
 `plan_when` is one exception: it arms one pending-plan slot on the player loop (`runtime/plan.py`) instead of sending an `action`.
 `combine` is the other: it writes a player-owned catalog row (`data/combos.json`) and adds that id to the bound kit. A later `cast` of that id expands to the two source skills. The game still only sees `verb: "cast"` with catalog ids.
+`files` is the third: it lists or moves paths inside `data/desktop` (override `VA_DESKTOP_SANDBOX`). Relative names cannot leave that root. An absolute or `~/` path is allowed only when the player named it. On success the controller sends `verb: "scene"` with `scene: "desktop"` and, for a move, `pose: "grab"`.
+Companion memory is not a tool: `match_over` inspects-then-updates `data/memory.json`.
 
 Controller mapping from a tool_call to a wire `action`:
 
@@ -890,6 +941,12 @@ Controller mapping from a tool_call to a wire `action`:
     More fights raise `bond` (`相识` → `默契` → `羁绊`).
     After the write, the controller may `speech` one short recall line (visible in the arena bubble).
     Survives controller restart because the file is reloaded on boot.
+15. LLM `files` does **not** become a wire `action`.
+    `op` is `list` or `move` (`grab` / `mv` count as `move`).
+    `src` / `dest` are sandbox-relative names, unless the player named an absolute path.
+    Default dest is `outbox/`.
+    On success the controller sends `scene` with `scene: "desktop"`; a move also sets `pose: "grab"` plus the src/dest names for the desk icons.
+16. LLM `scene.scene` → wire `scene`. Optional `pose` / `src` / `dest` copy through. Unknown room id is dropped before send.
 
 The runtime advertises only the bound persona's skill ids on the `cast` tool.
 Do not add one LLM tool per skill.
@@ -902,9 +959,12 @@ One LLM turn may yield visible text and zero or more tool_calls.
 v1 default is wait-for-orders: no `action` unless the latest player line is a command.
 Idle/chat turns may be a rare short line, or silence. Do not ramble. Do not move or cast on your own.
 Content deltas stream to TTS.
-Tool calls named `move` / `stop` / `charge` / `rest` / `cast` / `interact` become `action` messages.
+Tool calls named `move` / `stop` / `charge` / `rest` / `cast` / `interact` / `scene` become `action` messages.
 A `plan_when` tool call arms the pending-plan slot instead.
 A `combine` tool call writes a player-owned catalog row instead.
+A `files` tool call lists or moves sandbox files instead, then sends `scene`.
+Fox/Kitsu fire-fear is a controller flag (`runtime/fear.py`), not a tool call.
+Companion memory is not a tool call; `match_over` inspects-then-updates `data/memory.json`.
 
 ## Speech (`type: "speech"`)
 
@@ -1063,8 +1123,8 @@ A game implementation is conformant if it:
 2. Emits `state` at 20 Hz after `hello_ok`.
    Every `state` payload includes `objects` (array; empty when the arena has no props).
 3. Accepts `move`, `stop`, `charge`, `rest`, `cast`, and catalog `kind` rows (`projectile`, `melee`, `dash`).
-   v1.1 also accepts `interact` (`target` is an `objects[]` id).
-   A v1 game that still rejects `interact` as `unknown_verb` remains a valid v1 receiver.
+   v1.1 also accepts `interact` (`target` is an `objects[]` id) and `scene` (`cave` \| `desktop`).
+   A v1 game that still rejects `interact` or `scene` as `unknown_verb` remains a valid v1 receiver.
 4. Acks every action with the same `id`.
 5. Speaks NDJSON on stdio and JSON text frames on WS from the same apply-action / export-state functions.
 6. v1.1: emits `world_event` for object / sense / boss cues instead of stuffing those tokens into `speech`.
@@ -1079,6 +1139,8 @@ A controller implementation is conformant if it:
    `cast` of that new id expands to the two source `cast`s.
    Fox fire-fear is one controller flag (`runtime/fear.py`), not a `comfort` verb.
    Companion memory is controller-only: `match_over` inspects-then-updates `data/memory.json` and injects a short block into the persona prompt. Never a wire `action`.
+   `files` is controller-only: it lists or moves paths in `data/desktop` and is never a wire `action`.
+   A successful `files` call is followed by wire `scene`.
 3. Sends `speech` for LLM content on the same bus.
 4. Drops stale-epoch sends.
 5. Reads state without blocking the VAD/ASR loop.

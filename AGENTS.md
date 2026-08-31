@@ -21,6 +21,8 @@ World cues the controller must not scrape from chat are `type: "world_event"` (`
 The player loop matches `payload.event` against one `plan_when` slot (`runtime/plan.py`) and fires stored tools with no extra LLM turn. Not a wire verb; do not add wait/dodge.
 Player-owned combos are one controller-only `combine` tool (`runtime/combo.py`). Persist `data/combos.json`. `cast` of the new kit id expands to the two source `cast`s. Not a wire verb; do not add fuse/learn/craft.
 Companion memory is controller-only (`runtime/memory.py`). Persist `data/memory.json` (inspect-then-update, not an append log). After `match_over` (or a dropped `c1`/`e1`), inspect player orders + outcome, inject a short 羁绊 block into the persona prompt, and `speech` one recall line. Not a wire verb; do not add remember/recall/bond.
+Desktop file grab is one controller-only `files` tool (`runtime/files.py`). Default sandbox `data/desktop` (override `VA_DESKTOP_SANDBOX`). Relative names cannot leave it; an absolute/`~/` path is allowed only when the player names it. Not a wire verb; do not add grab/mv/file_move.
+Cave <-> desktop is one wire verb `scene` (`cave`|`desktop`) in `game/world.gd`. `state.payload.scene` reports the live room. A successful `files` call is followed by `scene=desktop` (move also sets `pose=grab`). Headless: `python3 tools/test_desktop.py`. Do not rebuild Boulder.
 A new player order or a new `plan_when` replaces the slot; there is no timeout.
 A later `speech_start` epoch bump does not drop a waiting slot.
 Object use is one `interact` tool/verb (`target` is an `objects[]` id, optional `intent` string) in `game/world.gd`.

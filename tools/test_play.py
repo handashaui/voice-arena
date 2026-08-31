@@ -32,6 +32,11 @@ def test_map_files():
     for name in ("fox-idle.png", "owl-idle.png", "weasel-idle.png"):
         p = ROOT / "docs" / "design" / "select" / name
         check(p.is_file() and p.stat().st_size > 1000, f"missing select art {p}")
+    desk = ROOT / "docs" / "design" / "desktop" / "desk.jpg"
+    check(desk.is_file() and desk.stat().st_size > 1000, f"missing desktop map {desk}")
+    for name in ("pixel-fox-grab-00.png", "pixel-fox-grab-01.png", "pixel-file.png"):
+        p = KEYED / name
+        check(p.is_file() and p.stat().st_size > 1000, f"missing grab/file art {p}")
     print("ok arena / poster / select art files")
 
 
@@ -40,6 +45,8 @@ def test_world_loads_map():
     check("func _build_arena" in src, "_build_arena missing")
     check("func _load_arena_map" in src, "_load_arena_map missing")
     check("layout-f-bowl.jpg" in src, "layout-f-bowl.jpg not in world.gd")
+    check("func _verb_scene" in src, "_verb_scene missing")
+    check("desktop/desk.jpg" in src, "desktop map not in world.gd")
     check("boot_flow.gd" in src or "BootFlow" in src, "boot flow missing")
     check('spr.name = "ArenaMap"' in src or 'name = "ArenaMap"' in src, "ArenaMap node missing")
     check("ImageTexture.create_from_image" in src, "ImageTexture path missing")

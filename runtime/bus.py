@@ -13,7 +13,7 @@ PING_EVERY = 2.0
 PONG_MISS = 5.0
 ACK_TIMEOUT = 1.0
 WS_BACKOFF = (0.2, 0.5, 1.0, 2.0)
-VERBS = ("move", "stop", "charge", "rest", "cast", "interact")
+VERBS = ("move", "stop", "charge", "rest", "cast", "interact", "scene")
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -68,6 +68,17 @@ def bind_tool_call(
         payload["target"] = target
         if "intent" in args and args["intent"] is not None:
             payload["intent"] = args["intent"]
+    elif name == "scene":
+        scene = args.get("scene") or args.get("to") or args.get("name")
+        if not isinstance(scene, str) or scene.strip().lower() not in ("cave", "desktop"):
+            return None
+        payload["scene"] = scene.strip().lower()
+        pose = args.get("pose")
+        if isinstance(pose, str) and pose.strip():
+            payload["pose"] = pose.strip().lower()
+        for k in ("src", "dest"):
+            if isinstance(args.get(k), str) and args[k].strip():
+                payload[k] = args[k].strip()
     return payload
 
 

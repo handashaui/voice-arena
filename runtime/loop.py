@@ -20,6 +20,7 @@ from fear import (
     flinch,
     is_comfort,
 )
+from files import FILES, apply_files
 from llm import FakeLlm, Llm
 from memory import CompanionMemory, handle_match_event
 from plan import PLAN_WHEN, PendingPlan, fire_world_event
@@ -173,6 +174,8 @@ async def play_turn(
 
     `plan_when` arms `plan` (one slot) instead of becoming a wire action.
     `combine` writes a player-owned catalog row and is never a wire action.
+    `files` moves/lists sandbox files and is never a wire action; a success
+    is followed by `scene` (desktop, pose=grab on move).
     `cast` of a combo id expands to the two source skills.
     While `fear.afraid`, a `move` that walks into the fire is dropped.
     """
@@ -246,6 +249,34 @@ async def play_turn(
                                 on_learn(row)
                         else:
                             log_fn("combine dropped (bad args)")
+                        continue
+                    if name == FILES:
+                        result = apply_files(delta.get("arguments") or {})
+                        if not result.get("ok"):
+                            log_fn(f"files dropped ({result.get('error') or 'bad args'})")
+                            continue
+                        if result.get("op") == "list":
+                            listed = ",".join(result.get("files") or []) or "-"
+                            log_fn(f"files list {listed}")
+                            scene_args = {"scene": "desktop"}
+                        else:
+                            log_fn(f"files move {result.get('src')} -> {result.get('dest')}")
+                            scene_args = {
+                                "scene": "desktop",
+                                "pose": "grab",
+                                "src": result.get("src") or "",
+                                "dest": result.get("dest") or "",
+                            }
+                        payload = bind_tool_call(
+                            "scene",
+                            scene_args,
+                            my_epoch,
+                            bus.actor,
+                            bus.actor_facing(),
+                        )
+                        if payload:
+                            await bus.send_action(payload)
+                            log_fn(f"action scene epoch={my_epoch}")
                         continue
                     arg_sets = [delta.get("arguments") or {}]
                     if name == "cast" and combos is not None:

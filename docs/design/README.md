@@ -29,6 +29,7 @@ Same fire-fox drawn four ways so the pick was about drawing language, not charac
 | 待机 idle | `concept-art/raw/opt-b-pixel-v2.png` | `concept-art/keyed/pixel-idle.png` |
 | 蓄力 charge | `concept-art/raw/pixel-charge.png` | `concept-art/keyed/pixel-charge.png` |
 | 施法 cast | `concept-art/raw/pixel-cast.png` | `concept-art/keyed/pixel-cast.png` |
+| 咬文件 grab | | `concept-art/keyed/pixel-fox-grab-00.png`, `pixel-fox-grab-01.png` |
 | 倒下 downed | `concept-art/raw/pixel-down.png` | `concept-art/keyed/pixel-down.png` |
 
 ### Faces (creature talks back)
@@ -48,6 +49,7 @@ Same fire-fox drawn four ways so the pick was about drawing language, not charac
 | Battlefield mock (large) | `concept-art/keyed/pixel-battlefield.png` |
 | Battlefield mock (per scale note) | `concept-art/keyed/pixel-battlefield-small.jpg` |
 | Locked v1 floor (F 3/4 bowl) | `arena/layout-f-bowl.jpg` |
+| Desk-pet room (cave overlay) | `desktop/desk.jpg` |
 | F bowl overlay / scale | `arena/layout-f-bowl-overlay.jpg`, `arena/layout-f-bowl-scale.jpg` |
 | Title poster (Hey Kitsu!) | `boot/hey-kitsu.jpg` |
 | Select portraits | `select/fox-idle.png`, `owl-idle.png`, `weasel-idle.png` |

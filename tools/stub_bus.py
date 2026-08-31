@@ -179,7 +179,7 @@ class StubSession:
                 raise _CrashOnce()
         elif typ == "action":
             verb = payload.get("verb")
-            ok = verb in ("move", "stop", "charge", "rest", "cast", "interact")
+            ok = verb in ("move", "stop", "charge", "rest", "cast", "interact", "scene")
             ack = {
                 "ok": ok,
                 "verb": verb,
