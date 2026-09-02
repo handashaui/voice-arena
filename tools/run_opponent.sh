@@ -8,7 +8,11 @@
 #   tools/run_opponent.sh --persona owl
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-if [[ -x "${ROOT}/.venv/bin/python" ]]; then
+if [[ -n "${VA_PYTHON:-}" && -x "${VA_PYTHON}" ]]; then
+  PY="${VA_PYTHON}"
+elif [[ -n "${CONDA_PREFIX:-}" && "${CONDA_DEFAULT_ENV:-base}" != "base" && -x "${CONDA_PREFIX}/bin/python" ]]; then
+  PY="${CONDA_PREFIX}/bin/python"
+elif [[ -x "${ROOT}/.venv/bin/python" ]]; then
   PY="${ROOT}/.venv/bin/python"
 else
   PY="${PYTHON:-python3}"

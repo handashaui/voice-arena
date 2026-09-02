@@ -49,6 +49,31 @@ Do not copy keys from other projects' `.env` files.
 
 ## Setup
 
+### Conda
+
+From the repo root, create and activate the Python 3.12 environment:
+
+```
+conda env create -f environment.yml
+conda activate voice-arena
+```
+
+To apply later dependency changes:
+
+```
+conda env update -f environment.yml --prune
+```
+
+`environment.yml` also installs PortAudio for microphone playback/capture, pins a binary-compatible Torch/Torchaudio pair, and installs the controller from `runtime/pyproject.toml` in editable mode. `tools/play.sh` and `tools/run_opponent.sh` prefer the activated conda environment (except conda `base`).
+
+Tests in the activated environment:
+
+```
+python tools/test_controller.py
+```
+
+### `.venv` alternative
+
 From the repo root:
 
 ```
@@ -59,7 +84,7 @@ Creates `.venv` with Python 3.12 (prefers `uv`) and installs `runtime/pyproject.
 `runtime/uv.lock` is the pinned dep set.
 Set `PYTHON=` if 3.12 is not at `~/.local/bin/python3.12`.
 Set `GODOT=` if the binary is not at `~/.local/opt/godot-4.7.2/Godot.app`.
-`tools/play.sh` runs setup when `.venv` is missing.
+When no non-base conda environment is active, `tools/play.sh` runs setup if `.venv` is missing.
 
 ## Tests
 

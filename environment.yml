@@ -1,0 +1,12 @@
+name: voice-arena
+channels:
+  - defaults
+dependencies:
+  - python=3.12
+  - pip
+  - portaudio
+  - pip:
+      # Keep these binary extensions on the same release line.
+      - torch==2.8.0
+      - torchaudio==2.8.0
+      - -e ./runtime
