@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Live-probe one named stack on the company LiteLLM gateway.
+"""Live-probe one named ASR / LLM / TTS stack.
 
 Prints model ids and latency. Exits non-zero if a required probe fails.
 Unit tests must not call this against the live gateway.
@@ -13,7 +13,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import os
 import sys
 import time
 from pathlib import Path
@@ -120,6 +119,31 @@ async def probe_asr(stack: dict, key: str) -> dict:
     err = None
     ok = True
     try:
+        if str(cfg.get("provider") or "").lower() == "dashscope":
+            from asr import Asr
+
+            session = Asr(stack)
+            await session.start()
+            pcm = (
+                0.2
+                * np.sin(2 * np.pi * 220 * np.arange(int(rate * 0.4)) / rate)
+                * 32767
+            ).astype(np.int16)
+            frame = 512
+            for i in range(0, len(pcm), frame):
+                await session.feed(pcm[i : i + frame])
+            await session.finish()
+            nmsg = 1
+            first = time.monotonic() - t0
+            return {
+                "part": "asr",
+                "id": model,
+                "ok": True,
+                "first_msg_s": round(first, 3),
+                "total_s": round(time.monotonic() - t0, 3),
+                "nmsg": nmsg,
+                "error": None,
+            }
         request = VolcengineAsrRequestV3(
             audio=VolcengineAsrRequestV3.Audio(
                 format=STTAudioFormatV3.pcm,
@@ -208,6 +232,30 @@ async def probe_tts(stack: dict, key: str) -> dict:
     err = None
     ok = True
     try:
+        if str(cfg.get("provider") or "").lower() == "dashscope":
+            from tts import TtsSession
+
+            session = TtsSession(voice, stack)
+            await session.start()
+            await session.feed("看招。")
+            await session.finish()
+            async for pcm in session.audio():
+                size = int(pcm.nbytes)
+                nbytes += size
+                if first is None and size:
+                    first = time.monotonic() - t0
+            if nbytes == 0:
+                ok = False
+                err = "no pcm bytes"
+            return {
+                "part": "tts",
+                "id": model,
+                "ok": ok,
+                "ttfb_s": None if first is None else round(first, 3),
+                "total_s": round(time.monotonic() - t0, 3),
+                "bytes": nbytes,
+                "error": err,
+            }
         ws = await websockets.connect(
             url,
             additional_headers={"Authorization": f"Bearer {key}"},
@@ -263,9 +311,8 @@ async def probe_tts(stack: dict, key: str) -> dict:
 
 
 async def live(stack: dict) -> int:
-    bypass_gateway_proxy()
-    load_gateway_key()
-    key = os.environ["LITELLM_API_KEY"]
+    bypass_gateway_proxy(stack)
+    key = load_gateway_key(stack)
     rows = []
     failed = 0
     for fn in (probe_llm, probe_asr, probe_tts):

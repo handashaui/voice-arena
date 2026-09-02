@@ -496,9 +496,9 @@ async def one_tick(
 
 
 async def run(args):
-    bypass_gateway_proxy()
+    bypass_gateway_proxy(args.stack_cfg)
     if not args.fake_llm:
-        load_gateway_key()
+        load_gateway_key(args.stack_cfg)
 
     cadence = min(CADENCE_MAX, max(CADENCE_MIN, float(args.cadence)))
     actor = args.actor or "e1"

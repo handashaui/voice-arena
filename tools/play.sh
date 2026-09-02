@@ -8,6 +8,7 @@
 # Usage:
 #   tools/play.sh --stack current
 #   tools/play.sh --stack fast
+#   DASHSCOPE_API_KEY=sk-... tools/play.sh --stack dashscope
 #   tools/play.sh --check
 #   tools/play.sh --stack fast --stub --text "冲上去用火球" --no-tts --fake-llm
 set -euo pipefail
@@ -35,6 +36,7 @@ Play voice-arena with two processes:
 
   tools/play.sh --stack current
   tools/play.sh --stack fast
+  DASHSCOPE_API_KEY=sk-... tools/play.sh --stack dashscope
   tools/play.sh --check
   tools/play.sh --stack fast --persona owl --voice owl-female
   tools/play.sh --stack current --stub --text "冲上去用火球" --no-tts --fake-llm
@@ -49,7 +51,9 @@ Internals (not needed to play):
   tools/run_game.sh
   python tools/run.py --bus ws
 
-Gateway key: LITELLM_API_KEY, or ANTHROPIC_AUTH_TOKEN from ~/.claude/settings.json.
+Credentials:
+  current/fast: LITELLM_API_KEY, or ANTHROPIC_AUTH_TOKEN from ~/.claude/settings.json
+  dashscope:    DASHSCOPE_API_KEY
 Never reads other projects' .env files.
 EOF
 }
@@ -101,6 +105,10 @@ is_this_game_pid() {
 }
 
 gateway_key_ok() {
+  if [[ "$STACK" == "dashscope" ]]; then
+    [[ -n "${DASHSCOPE_API_KEY:-}" ]]
+    return
+  fi
   if [[ -n "${LITELLM_API_KEY:-}" || -n "${ANTHROPIC_AUTH_TOKEN:-}" ]]; then
     return 0
   fi
@@ -239,10 +247,19 @@ do_check() {
   fi
 
   if gateway_key_ok; then
-    echo "gateway: LITELLM_API_KEY or ANTHROPIC_AUTH_TOKEN available"
+    if [[ "$STACK" == "dashscope" ]]; then
+      echo "provider: DASHSCOPE_API_KEY available"
+    else
+      echo "gateway: LITELLM_API_KEY or ANTHROPIC_AUTH_TOKEN available"
+    fi
   else
-    echo "WARN: missing LITELLM_API_KEY / ANTHROPIC_AUTH_TOKEN (~/.claude/settings.json)"
-    echo "      live ASR/LLM/TTS will exit; play.sh still needs that key"
+    if [[ "$STACK" == "dashscope" ]]; then
+      echo "WARN: missing DASHSCOPE_API_KEY"
+      echo "      export a key for the DashScope region configured in configs/stacks/dashscope.yaml"
+    else
+      echo "WARN: missing LITELLM_API_KEY / ANTHROPIC_AUTH_TOKEN (~/.claude/settings.json)"
+      echo "      live ASR/LLM/TTS will exit; play.sh still needs that key"
+    fi
   fi
 
   if [[ "$failed" != 0 ]]; then

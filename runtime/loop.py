@@ -42,29 +42,30 @@ MIN_FLUSH_CHARS = 6
 MAX_PENDING_CHARS = 30
 
 
-def bypass_gateway_proxy():
-    """LiteLLM/ASR/TTS are on *.telos-agent.com; a leftover HTTP_PROXY times out via squid."""
-    extra = "localhost,127.0.0.1,.telos-agent.com,litellm.telos-agent.com"
+def bypass_gateway_proxy(stack=None):
+    """Honor stack no-proxy hosts; localhost is always direct for the game bus."""
+    from stack import get_stack
+
+    st = stack or get_stack()
+    configured = (st.get("gateway") or {}).get("no_proxy") or []
+    if isinstance(configured, str):
+        configured = [configured]
+    extra = {"localhost", "127.0.0.1"}
+    extra.update(str(host).strip() for host in configured if str(host).strip())
     cur = os.environ.get("NO_PROXY") or os.environ.get("no_proxy") or ""
     parts = {p.strip() for p in cur.split(",") if p.strip()}
-    parts.update(extra.split(","))
+    parts.update(extra)
     joined = ",".join(sorted(parts))
     os.environ["NO_PROXY"] = joined
     os.environ["no_proxy"] = joined
 
 
-def load_gateway_key():
-    """LITELLM_API_KEY, else ANTHROPIC_AUTH_TOKEN from env or ~/.claude/settings.json."""
-    key = os.environ.get("LITELLM_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")
-    if not key:
-        settings = Path.home() / ".claude" / "settings.json"
-        if settings.is_file():
-            data = json.loads(settings.read_text(encoding="utf-8"))
-            key = (data.get("env") or {}).get("ANTHROPIC_AUTH_TOKEN")
-    if not key:
-        raise SystemExit("missing ANTHROPIC_AUTH_TOKEN / LITELLM_API_KEY")
-    os.environ["LITELLM_API_KEY"] = key
-    os.environ.setdefault("ANTHROPIC_AUTH_TOKEN", key)
+def load_gateway_key(stack=None):
+    """Load the active stack's credential (LiteLLM or direct provider)."""
+    from auth import load_stack_key
+    from stack import get_stack
+
+    return load_stack_key(stack or get_stack())
 
 
 def parse_args(argv=None):
@@ -376,10 +377,10 @@ async def play_turn(
 
 
 async def run(args):
-    bypass_gateway_proxy()
+    bypass_gateway_proxy(args.stack_cfg)
     need_gateway = not (args.fake_llm and args.no_tts and args.text is not None)
     if need_gateway:
-        load_gateway_key()
+        load_gateway_key(args.stack_cfg)
 
     url = args.url or f"ws://{args.host}:{args.port}"
     stub_proc = None
@@ -424,11 +425,7 @@ async def run(args):
     charge = ChargeGate(args.persona)
     reach = ReachGate()
     if not args.no_tts:
-        from tts import voice_key_for_persona
-        if args.voice:
-            tts_voice = (args.stack_cfg.get("tts") or {}).get("voice") or args.voice
-        else:
-            tts_voice = voice_key_for_persona(args.persona)
+        tts_voice = (args.stack_cfg.get("tts") or {}).get("voice")
         log(f"tts persona={args.persona} voice={tts_voice}")
 
     def epoch_get():
@@ -639,8 +636,6 @@ async def run(args):
         from vad import Vad
 
         from mic import capture_for_vad
-        from tts import voice_key_for_persona
-
         vad, asr = Vad(args.stack_cfg), Asr()
         mic = Mic()
         mic.start()
@@ -679,7 +674,9 @@ async def run(args):
                 await llm.aclose()
                 llm = Llm(tools=persona_tools())
             if not args.no_tts:
-                tts_voice = voice_key_for_persona(pid)
+                from stack import resolve_voice
+
+                tts_voice = resolve_voice(args.stack_cfg, persona=pid)
 
         try:
             async for frame in mic.frames():

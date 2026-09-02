@@ -20,4 +20,4 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-py-modules = ["asr", "bus", "llm", "loop", "mic", "script", "stack", "trainer", "tts", "vad"]
+py-modules = ["asr", "auth", "bus", "llm", "loop", "mic", "script", "stack", "trainer", "tts", "vad"]

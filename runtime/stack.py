@@ -86,7 +86,7 @@ def _validate(data: dict, name: str) -> None:
 
 
 def resolve_voice(stack: dict, persona: str | None = None, override: str | None = None) -> str:
-    """Pick a Fish reference_id from override, persona default, or tts.voice."""
+    """Pick a provider voice id from override, persona default, or tts.voice."""
     voices = stack.get("voices") if isinstance(stack.get("voices"), dict) else {}
     flag = (override or "").strip()
     if flag:

@@ -1,0 +1,90 @@
+# Direct Alibaba Cloud Model Studio stack for a China (Beijing) API key.
+# Existing LiteLLM stacks remain current.yaml and fast.yaml.
+name: dashscope
+gateway:
+  provider: dashscope
+  base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
+  key_env:
+    - DASHSCOPE_API_KEY
+  no_proxy:
+    - localhost
+    - 127.0.0.1
+    - .aliyuncs.com
+mic:
+  device: default
+  sample_rate: 16000
+  frame: 512
+  preroll_frames: 30
+vad:
+  impl: silero
+  window: 512
+  active_ms: 100
+  silence_ms: 480
+  on_prob: 0.7
+asr:
+  provider: dashscope
+  model: qwen3-asr-flash-realtime
+  url: wss://dashscope.aliyuncs.com/api-ws/v1/realtime
+  language: zh
+  mode: manual
+  sample_rate: 16000
+  finish_timeout: 5
+llm:
+  provider: dashscope
+  model: qwen3.7-flash
+  base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
+  temperature: 0.7
+  enable_thinking: false
+  tools: auto
+trainer_llm:
+  provider: dashscope
+  model: qwen3.7-flash
+  base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
+  env: VA_OPPONENT_MODEL
+  enable_thinking: false
+  temperature: 0.4
+tts:
+  provider: dashscope
+  model: qwen3-tts-flash-realtime
+  url: wss://dashscope.aliyuncs.com/api-ws/v1/realtime
+  mode: commit
+  language: Chinese
+  sample_rate: 16000
+  format: pcm
+  voice: Cherry
+voices:
+  fox:
+    default: female
+    female:
+      key: fox-female
+      label: Cherry
+      reference_id: Cherry
+    male:
+      key: fox-male
+      label: Ethan
+      reference_id: Ethan
+  owl:
+    default: female
+    female:
+      key: owl-female
+      label: Maia
+      reference_id: Maia
+    male:
+      key: owl-male
+      label: Eldric Sage
+      reference_id: Eldric Sage
+  weasel:
+    default: male
+    female:
+      key: weasel-female
+      label: Momo
+      reference_id: Momo
+    male:
+      key: weasel-male
+      label: Mochi
+      reference_id: Mochi
+bus:
+  transport: ws
+  actor: c1
+  opponent: e1
+  url: ws://127.0.0.1:9080

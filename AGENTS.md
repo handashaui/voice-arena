@@ -52,8 +52,8 @@ Do not default `HTTP_PROXY` to `proxy.telos-agent.com` for PyPI: squid 403s `pyp
 ## runtime (Python controller)
 
 Launch: `.venv/bin/python tools/run.py --bus ws` or `--bus stdio`.
-`--stack current|fast` loads `configs/stacks/` (default `current`).
-Captain play: `tools/play.sh --stack current` or `--stack fast`.
+`--stack current|fast|dashscope` loads `configs/stacks/` (default `current`).
+Captain play: `tools/play.sh --stack current`, `--stack fast`, or `DASHSCOPE_API_KEY=... tools/play.sh --stack dashscope`.
 `tools/play.sh --check` dry-checks the two-process contract and arena map load.
 Arena floor is locked F 3/4 bowl `docs/design/arena/layout-f-bowl.jpg` (overlay/scale next to it).
 Swap stack: `docs/techstack.md`. Live probe: `.venv/bin/python tools/probe_stack.py --stack fast`.
@@ -61,6 +61,7 @@ Each persona has one female and one male voice under `persona_voices` (声优 ch
 Stdio spawn uses `tools/run_game.sh`, so Godot 4.7.2 need not be on `PATH`.
 `--stub` talks to `tools/stub_bus.py` instead of Godot.
 Gateway key is `ANTHROPIC_AUTH_TOKEN` from `~/.claude/settings.json` (LiteLLM); do not read other projects' `.env`.
+Direct `dashscope` uses `DASHSCOPE_API_KEY` for Qwen realtime ASR, OpenAI-compatible chat, and Qwen realtime TTS; its shipped endpoints are China (Beijing), and optional workspace header comes from `DASHSCOPE_WORKSPACE_ID`.
 A leftover `HTTP_PROXY` makes LiteLLM/ASR/TTS `ConnectTimeout`; `loop.py` adds `*.telos-agent.com` to `NO_PROXY`.
 VAD/ASR/LLM/TTS are ported from UserSimulator. LLM must parse `delta.tool_calls[].function.name` / `.arguments`.
 Contract tests: `.venv/bin/python tools/test_controller.py`.
