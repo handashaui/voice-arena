@@ -43,10 +43,10 @@ TTS plays on the same duplex stream as capture: mute/ignore mic frames while pla
 ## How to run
 
 Captain play command is `tools/play.sh` (Godot window + voice controller).
-The Godot window has no mic; speech lives in `.venv` `tools/run.py --bus ws`.
+The Godot window has no mic; speech lives in the Python controller (`tools/run.py --bus ws`).
 Details: `docs/how-to-run.md`.
 `tools/run_game.sh` / `tools/run.py` are internals.
-`tools/setup.sh` creates the Python 3.12 `.venv` (system `/usr/bin/python3` is 3.9).
+`environment.yml` creates the Python 3.12 `voice-arena` conda env; launchers prefer an activated non-base conda env. `tools/setup.sh` remains the `.venv` fallback (system `/usr/bin/python3` is 3.9).
 Do not default `HTTP_PROXY` to `proxy.telos-agent.com` for PyPI: squid 403s `pypi.org` CONNECT. Direct PyPI works with `UV_HTTP_TIMEOUT=180`.
 
 ## runtime (Python controller)

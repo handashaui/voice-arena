@@ -2,7 +2,7 @@
 # Boot Godot (if needed) + controller with a named stack.
 # Two-process contract:
 #   1. Game server: tools/run_game.sh  ->  ws://127.0.0.1:9080
-#   2. Voice lane:  .venv/bin/python tools/run.py --bus ws
+#   2. Voice lane:  active conda env or .venv -> tools/run.py --bus ws
 # The Godot window has no microphone. Mic / VAD / ASR / LLM / TTS live in (2).
 #
 # Usage:
@@ -29,7 +29,7 @@ usage: tools/play.sh [--stack NAME] [--check] [run.py args...]
 
 Play voice-arena with two processes:
   1. Godot window  - game server at ws://${HOST}:${PORT}
-  2. Voice controller  - .venv/bin/python tools/run.py --bus ws
+  2. Voice controller  - active conda env or .venv runs tools/run.py --bus ws
      Microphone, VAD, ASR, LLM, and TTS live here, not in the window.
      Speak after the line: mic open, listening
 
@@ -41,13 +41,13 @@ Play voice-arena with two processes:
 
 Does not spawn a second Godot if port ${PORT} is already this game.
 --stub / --bus stdio skip the windowed spawn (controller or stub owns the bus).
-Creates .venv via tools/setup.sh when missing.
+Uses an activated non-base conda environment; otherwise creates .venv when missing.
 Imports game/.godot class cache on first open (avoids Creature/Projectile parse errors).
 Default stack is current.
 
 Internals (not needed to play):
   tools/run_game.sh
-  .venv/bin/python tools/run.py --bus ws
+  python tools/run.py --bus ws
 
 Gateway key: LITELLM_API_KEY, or ANTHROPIC_AUTH_TOKEN from ~/.claude/settings.json.
 Never reads other projects' .env files.
@@ -136,12 +136,29 @@ ensure_import() {
   "$godot" --headless --path "${ROOT}/game" --import
 }
 
-ensure_venv() {
+find_controller_python() {
+  if [[ -n "${VA_PYTHON:-}" && -x "${VA_PYTHON}" ]]; then
+    printf '%s\n' "${VA_PYTHON}"
+    return
+  fi
+  if [[ -n "${CONDA_PREFIX:-}" && "${CONDA_DEFAULT_ENV:-base}" != "base" && -x "${CONDA_PREFIX}/bin/python" ]]; then
+    printf '%s\n' "${CONDA_PREFIX}/bin/python"
+    return
+  fi
   if [[ -x "${ROOT}/.venv/bin/python" ]]; then
+    printf '%s\n' "${ROOT}/.venv/bin/python"
+    return
+  fi
+  return 1
+}
+
+ensure_controller_python() {
+  if PY="$(find_controller_python)"; then
     return 0
   fi
   echo "play: creating .venv via tools/setup.sh"
   "${ROOT}/tools/setup.sh"
+  PY="${ROOT}/.venv/bin/python"
 }
 
 cleanup() {
@@ -171,7 +188,7 @@ do_check() {
   local failed=0
   echo "two-process contract:"
   echo "  game:  tools/run_game.sh  ->  ws://${HOST}:${PORT}"
-  echo "  voice: .venv/bin/python tools/run.py --bus ws"
+  echo "  voice: active conda env or .venv -> tools/run.py --bus ws"
   echo "  mic lives in the controller, not the Godot window"
 
   local map
@@ -208,10 +225,11 @@ do_check() {
     failed=1
   fi
 
-  if [[ -x "${ROOT}/.venv/bin/python" ]]; then
-    echo "venv: ${ROOT}/.venv"
+  local controller_python=""
+  if controller_python="$(find_controller_python)"; then
+    echo "python: ${controller_python}"
   else
-    echo "venv: missing (play will run tools/setup.sh)"
+    echo "python: missing (play will create .venv)"
   fi
 
   if class_cache_ok; then
@@ -310,7 +328,7 @@ fi
 
 cd "$ROOT"
 trap cleanup EXIT INT TERM
-ensure_venv
+ensure_controller_python
 
 if [[ "$need_game" == 1 ]]; then
   ensure_import
@@ -356,4 +374,4 @@ if [[ -n "$GAME_PID" ]]; then
   echo "play: watching Godot pid ${GAME_PID} (window close stops the controller)"
 fi
 export PYTHONUNBUFFERED=1
-"${ROOT}/.venv/bin/python" "${ROOT}/tools/run.py" --bus ws --host "$HOST" --port "$PORT" "${WATCH[@]+"${WATCH[@]}"}" "${FORWARD[@]+"${FORWARD[@]}"}"
+"${PY}" "${ROOT}/tools/run.py" --bus ws --host "$HOST" --port "$PORT" "${WATCH[@]+"${WATCH[@]}"}" "${FORWARD[@]+"${FORWARD[@]}"}"
