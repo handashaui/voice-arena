@@ -15,6 +15,7 @@ One command opens the Godot window and starts the voice controller.
 ```
 tools/play.sh --stack current
 tools/play.sh --stack fast
+tools/play.sh --stack dashscope
 ```
 
 The window is the game server (`ws://127.0.0.1:9080`).
@@ -38,11 +39,21 @@ Inject one spoken line without the mic (still needs the game window):
 tools/play.sh --stack current -- --text "用火球" --no-tts
 ```
 
-`--stack current|fast` loads `configs/stacks/<name>.yaml` (ASR / LLM / TTS / 音色).
+`--stack current|fast|dashscope` loads `configs/stacks/<name>.yaml` (ASR / LLM / TTS / 音色).
 Default stack is `current` (today's Doubao SAUC + qwen3.6-27b + Fish s2.1-pro).
 `fast` is the probed playtest stack (`dashscope/qwen3.7-flash` + v1 音色).
+`dashscope` bypasses LiteLLM and calls Qwen realtime ASR, Qwen chat, and Qwen realtime TTS directly.
 
-Gateway key (live ASR/LLM/TTS): `ANTHROPIC_AUTH_TOKEN` from `~/.claude/settings.json`, or `LITELLM_API_KEY`.
+For direct DashScope, export your key before playing:
+
+```
+export DASHSCOPE_API_KEY='sk-your-key'
+tools/play.sh --stack dashscope
+```
+
+The shipped direct stack uses China (Beijing) endpoints. DashScope API keys are region-specific; if your key was created in another region, change both HTTP and WebSocket hosts in `configs/stacks/dashscope.yaml`. If your key belongs to a workspace, optionally export `DASHSCOPE_WORKSPACE_ID`.
+
+For the existing LiteLLM `current` / `fast` path, use `ANTHROPIC_AUTH_TOKEN` from `~/.claude/settings.json`, or `LITELLM_API_KEY`.
 Do not copy keys from other projects' `.env` files.
 
 `tools/run_game.sh` and `tools/run.py` stay as internals.

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 import socket
@@ -12,11 +13,13 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "runtime"))
 
 from asr import Asr, MODEL as ASR_MODEL, URL as ASR_URL
+from auth import load_stack_key, service_api_key
 from bus import Bus, bind_tool_call
 from combo import COMBINE, ComboBook, combo_id_for, parse_combine, resolve_skill_id
 from fear import (
@@ -818,6 +821,34 @@ def test_stacks():
     check(tts_f.reference_id == "a1600a7b5e544805bfc5a71b5be8fc9e", tts_f.reference_id)
     llm_f = Llm(tools=[])
     check(llm_f._model == "dashscope/qwen3.7-flash", llm_f._model)
+
+    direct = load_stack("dashscope")
+    check(direct["gateway"]["key_env"] == ["DASHSCOPE_API_KEY"], direct["gateway"])
+    check(direct["asr"]["provider"] == "dashscope", direct["asr"])
+    check(direct["asr"]["model"] == "qwen3-asr-flash-realtime", direct["asr"])
+    check(direct["llm"]["model"] == "qwen3.7-flash", direct["llm"])
+    check(direct["tts"]["provider"] == "dashscope", direct["tts"])
+    check(direct["tts"]["model"] == "qwen3-tts-flash-realtime", direct["tts"])
+    check(resolve_voice(direct, "fox") == "Cherry", resolve_voice(direct, "fox"))
+    check(
+        resolve_voice(direct, "owl", "male") == "Eldric Sage",
+        resolve_voice(direct, "owl", "male"),
+    )
+    with patch.dict(os.environ, {"DASHSCOPE_API_KEY": "test-dashscope-key"}):
+        check(load_stack_key(direct) == "test-dashscope-key", "direct stack key")
+        check(service_api_key(direct, "asr") == "test-dashscope-key", "direct ASR key")
+        asr_d = Asr(direct)
+        check(asr_d._provider == "dashscope", asr_d._provider)
+        tts_d = TtsSession("Cherry", direct)
+        check(tts_d._provider == "dashscope", tts_d._provider)
+        check(tts_d._voice == "Cherry", tts_d._voice)
+        llm_d = Llm(tools=[], stack=direct)
+        check(llm_d._model == "qwen3.7-flash", llm_d._model)
+        check(
+            str(llm_d._client.base_url)
+            == "https://dashscope.aliyuncs.com/compatible-mode/v1/",
+            llm_d._client.base_url,
+        )
     try:
         parse_args(["--stack", "nope"])
         raise AssertionError("unknown --stack should exit")
@@ -833,6 +864,121 @@ def test_stacks():
     check(targs.stack == "fast", targs.stack)
     check(targs.stack_cfg["trainer_llm"]["model"] == "dashscope/qwen3.7-flash", targs.stack_cfg["trainer_llm"])
     print("ok stacks")
+
+
+class _FakeWebSocket:
+    def __init__(self, incoming):
+        self.incoming = list(incoming)
+        self.sent = []
+        self.closed = False
+
+    async def send(self, message):
+        self.sent.append(message)
+
+    async def close(self):
+        self.closed = True
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if not self.incoming:
+            raise StopAsyncIteration
+        return self.incoming.pop(0)
+
+
+async def test_dashscope_realtime_protocols():
+    direct = load_stack("dashscope")
+    asr_ws = _FakeWebSocket(
+        [
+            json.dumps({"type": "session.created"}),
+            json.dumps({"type": "session.updated"}),
+            json.dumps(
+                {
+                    "type": "conversation.item.input_audio_transcription.text",
+                    "text": "你",
+                    "stash": "好",
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "conversation.item.input_audio_transcription.completed",
+                    "transcript": "你好",
+                }
+            ),
+            json.dumps({"type": "session.finished"}),
+        ]
+    )
+    pcm = __import__("numpy").array([1, -2, 3], dtype="<i2")
+    with patch.dict(os.environ, {"DASHSCOPE_API_KEY": "test-dashscope-key"}), patch(
+        "asr.websockets.connect", new_callable=AsyncMock, return_value=asr_ws
+    ) as connect:
+        asr = Asr(direct)
+        await asr.start()
+        await asr.feed(pcm)
+        text = await asr.finish()
+    check(text == "你好", text)
+    check(asr_ws.closed, "DashScope ASR websocket not closed")
+    url = connect.call_args.args[0]
+    headers = connect.call_args.kwargs["additional_headers"]
+    check(url.endswith("?model=qwen3-asr-flash-realtime"), url)
+    check(headers["Authorization"] == "Bearer test-dashscope-key", headers)
+    sent = [json.loads(message) for message in asr_ws.sent]
+    check(
+        [event["type"] for event in sent]
+        == [
+            "session.update",
+            "input_audio_buffer.append",
+            "input_audio_buffer.commit",
+            "session.finish",
+        ],
+        sent,
+    )
+    check(base64.b64decode(sent[1]["audio"]) == pcm.tobytes(), sent[1])
+
+    raw_audio = b"\x01\x00\xfe\xff"
+    tts_ws = _FakeWebSocket(
+        [
+            json.dumps({"type": "session.created"}),
+            json.dumps({"type": "session.updated"}),
+            json.dumps(
+                {
+                    "type": "response.audio.delta",
+                    "delta": base64.b64encode(raw_audio).decode("ascii"),
+                }
+            ),
+            json.dumps({"type": "response.audio.done"}),
+            json.dumps({"type": "session.finished"}),
+        ]
+    )
+    with patch.dict(os.environ, {"DASHSCOPE_API_KEY": "test-dashscope-key"}), patch(
+        "tts.websockets.connect", new_callable=AsyncMock, return_value=tts_ws
+    ) as connect:
+        tts = TtsSession("Cherry", direct)
+        await tts.start()
+        await tts.feed("你好")
+        await tts.flush()
+        await tts.finish()
+        chunks = [chunk async for chunk in tts.audio()]
+    check(tts_ws.closed, "DashScope TTS websocket not closed")
+    check(
+        connect.call_args.args[0].endswith("?model=qwen3-tts-flash-realtime"),
+        connect.call_args.args[0],
+    )
+    check(b"".join(chunk.tobytes() for chunk in chunks) == raw_audio, chunks)
+    sent = [json.loads(message) for message in tts_ws.sent]
+    check(
+        [event["type"] for event in sent]
+        == [
+            "session.update",
+            "input_text_buffer.append",
+            "input_text_buffer.commit",
+            "session.finish",
+        ],
+        sent,
+    )
+    check(sent[0]["session"]["voice"] == "Cherry", sent[0])
+    print("ok direct DashScope ASR + TTS protocols")
 
 
 class _Prob:
@@ -2687,6 +2833,7 @@ async def main():
     test_v11_protocol_samples()
     test_persona_library()
     test_stacks()
+    await test_dashscope_realtime_protocols()
     test_bind()
     test_plan_when_parse_and_slot()
     test_combine_parse_and_persist()

@@ -11,12 +11,14 @@ No secrets in this file.
 Default stack is `current`.
 `fast` is proven live on this key and is the recommended playtest stack.
 `current` stays the fallback that must keep working.
+`dashscope` is the opt-in path that calls Alibaba Cloud Model Studio directly.
 
 ## How to flip
 
 ```
 tools/play.sh --stack current
 tools/play.sh --stack fast
+tools/play.sh --stack dashscope
 .venv/bin/python tools/run.py --stack fast --bus ws
 .venv/bin/python tools/run.py --stack current --bus ws --stub --text "冲上去用火球" --no-tts --fake-llm
 .venv/bin/python tools/probe_stack.py --stack fast
@@ -24,10 +26,10 @@ tools/play.sh --stack fast
 ```
 
 `--stack NAME` loads `configs/stacks/<NAME>.yaml`.
-Unknown names exit 2 with `unknown stack ...; expected one of: current, fast`.
+Unknown names exit 2 and prints the stack files currently available.
 Optional one-off flags: `--llm-model` and `--voice` (persona key, label, gender, or a 32-char Fish `reference_id`).
 No plugin framework, no registry service, no factory ABC.
-`if provider == "fish":` is the intended ceiling if a second TTS protocol is added later.
+Provider branches live only at the ASR and TTS protocol boundaries.
 
 ## Recommended fast playtest stack
 
@@ -53,7 +55,26 @@ Do not copy keys from other projects' `.env` files.
 A leftover `HTTP_PROXY` makes LiteLLM / ASR / TTS `ConnectTimeout`.
 `runtime/loop.py` `bypass_gateway_proxy` adds `localhost`, `127.0.0.1`, `.telos-agent.com`, `litellm.telos-agent.com` to `NO_PROXY`.
 Stack YAML repeats that list under `gateway.no_proxy` so captains can see it.
-This PR does not invent a second key loader.
+Credential selection is stack-aware in `runtime/auth.py`.
+
+### Direct DashScope
+
+`configs/stacks/dashscope.yaml` keeps the same controller and va-bus loop while replacing all three remote model calls:
+
+| Surface | Direct service |
+| --- | --- |
+| ASR | `qwen3-asr-flash-realtime` over the DashScope realtime WebSocket |
+| LLM | `qwen3.7-flash` through DashScope's OpenAI-compatible endpoint, thinking off |
+| TTS | `qwen3-tts-flash-realtime` over the DashScope realtime WebSocket |
+
+Set `DASHSCOPE_API_KEY`; `current` and `fast` continue to use the LiteLLM credentials above. The checked-in hosts are China (Beijing). Keys are region-specific, so a Singapore or US key needs the corresponding HTTP and WebSocket hosts in the YAML. `DASHSCOPE_WORKSPACE_ID` is optional and becomes the `X-DashScope-WorkSpace` header for realtime calls.
+
+Run it with:
+
+```
+export DASHSCOPE_API_KEY='sk-your-key'
+tools/play.sh --stack dashscope
+```
 
 ### Mic / VAD
 
@@ -116,8 +137,8 @@ Never switch default to an unprobed id.
 
 Implemented on `main` as `runtime/trainer.py` (commands `e1`, no mic / TTS).
 Swap points, in order: `--model`, env `VA_OPPONENT_MODEL`, then stack `trainer_llm.model`.
-`tools/run_opponent.sh --stack current|fast` loads the same YAML as the player controller.
-Both shipped stacks point trainer_llm at `dashscope/qwen3.7-flash` (thinking off, temperature 0.4), which is today's trainer default.
+`tools/run_opponent.sh --stack current|fast|dashscope` loads the same YAML as the player controller.
+All shipped stacks point trainer_llm at Qwen 3.7 Flash (thinking off, temperature 0.4); the direct stack omits the LiteLLM provider prefix.
 Fallback if that id vanishes: `dashscope/qwen3.6-27b` (`FALLBACK_OPPONENT_MODEL` in `trainer.py`).
 The player loop does not read `trainer_llm`.
 
@@ -195,7 +216,9 @@ No generate call was made in this PR.
 | Path | Job |
 | --- | --- |
 | `configs/stacks/current.yaml` | Today's ids. |
-| `configs/stacks/fast.yaml` | Playtest ids. |
+| `configs/stacks/fast.yaml` | Playtest ids through LiteLLM. |
+| `configs/stacks/dashscope.yaml` | Direct Qwen ASR / LLM / TTS. |
+| `runtime/auth.py` | Select credentials from the active stack. |
 | `runtime/stack.py` | Load YAML, resolve 音色, apply a few CLI overrides. |
 | `runtime/asr.py` `llm.py` `tts.py` | Read the loaded stack. |
 | `tools/play.sh` | Thin wrapper: Godot if 9080 is free, then `tools/run.py --stack`. |

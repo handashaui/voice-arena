@@ -1,6 +1,9 @@
 import asyncio
+import base64
+import json
 import os
 import sys
+import uuid
 
 import numpy as np
 import websockets
@@ -43,12 +46,16 @@ class Asr:
     def __init__(self, stack=None):
         from stack import get_stack
 
-        cfg = ((stack or get_stack()).get("asr") or {})
+        self._stack = stack or get_stack()
+        cfg = self._stack.get("asr") or {}
+        self._provider = str(cfg.get("provider") or "volcengine").lower()
         self._url = cfg.get("url") or URL
         self._model = cfg.get("model") or MODEL
         self._rate = int(cfg.get("sample_rate") or RATE)
         self._language = cfg.get("language") or "zh-CN"
         self._model_name = cfg.get("model_name") or "bigmodel"
+        self._finish_timeout = float(cfg.get("finish_timeout") or 2.0)
+        self._workspace_env = str(cfg.get("workspace_env") or "DASHSCOPE_WORKSPACE_ID")
         self._ws = None
         self._seq = 0
         self._reader: asyncio.Task | None = None
@@ -57,6 +64,12 @@ class Asr:
     async def start(self):
         """建立 ASR WebSocket 并发送初始化请求。"""
         self.latest = ""
+        if self._provider == "dashscope":
+            await self._start_dashscope()
+            return
+
+        from auth import service_api_key
+
         request = VolcengineAsrRequestV3(
             audio=VolcengineAsrRequestV3.Audio(
                 format=STTAudioFormatV3.pcm, rate=self._rate, language=self._language
@@ -72,7 +85,7 @@ class Asr:
         self._ws = await websockets.connect(
             f"{self._url}?model={self._model}",
             additional_headers={
-                "Authorization": f"Bearer {os.environ['LITELLM_API_KEY']}"
+                "Authorization": f"Bearer {service_api_key(self._stack, 'asr')}"
             },
             open_timeout=8,
         )
@@ -90,6 +103,11 @@ class Asr:
 
     async def feed(self, pcm: np.ndarray):
         """把说话期间收到的一帧 PCM 发送给 ASR。"""
+        if self._provider == "dashscope":
+            audio = base64.b64encode(pcm.astype("<i2", copy=False).tobytes()).decode("ascii")
+            await self._send_dashscope("input_audio_buffer.append", audio=audio)
+            return
+
         self._seq += 1
         await self._ws.send(
             VolcengineAsrFunctionsV3.generate_asr_audio_only_request(
@@ -99,15 +117,19 @@ class Asr:
 
     async def finish(self) -> str:
         """发送空包结束本轮识别，并等待最终文本。"""
-        self._seq += 1
-        await self._ws.send(
-            VolcengineAsrFunctionsV3.generate_asr_audio_only_request(
-                sequence=self._seq,
-                audio=b"",
+        if self._provider == "dashscope":
+            await self._send_dashscope("input_audio_buffer.commit")
+            await self._send_dashscope("session.finish")
+        else:
+            self._seq += 1
+            await self._ws.send(
+                VolcengineAsrFunctionsV3.generate_asr_audio_only_request(
+                    sequence=self._seq,
+                    audio=b"",
+                )
             )
-        )
         try:
-            text = await asyncio.wait_for(self._reader, timeout=2.0)
+            text = await asyncio.wait_for(self._reader, timeout=self._finish_timeout)
             return text or self.latest
         except asyncio.TimeoutError:
             reader = self._reader
@@ -131,6 +153,9 @@ class Asr:
 
     async def _collect(self) -> str:
         """持续读取 ASR 响应，并合并已经定稿的文本。"""
+        if self._provider == "dashscope":
+            return await self._collect_dashscope()
+
         texts: list[str] = []
         async for message in self._ws:
             try:
@@ -148,3 +173,62 @@ class Asr:
                 break
 
         return " ".join(dict.fromkeys(texts)).strip()
+
+    async def _start_dashscope(self):
+        from auth import service_api_key
+
+        url = self._url
+        if "model=" not in url:
+            url += ("&" if "?" in url else "?") + f"model={self._model}"
+        headers = {
+            "Authorization": f"Bearer {service_api_key(self._stack, 'asr')}"
+        }
+        workspace = os.environ.get(self._workspace_env)
+        if workspace:
+            headers["X-DashScope-WorkSpace"] = workspace
+        self._ws = await websockets.connect(
+            url,
+            additional_headers=headers,
+            open_timeout=8,
+        )
+        await self._send_dashscope(
+            "session.update",
+            session={
+                "input_audio_format": "pcm",
+                "sample_rate": self._rate,
+                "input_audio_transcription": {"language": self._language},
+                "turn_detection": None,
+            },
+        )
+        self._reader = asyncio.create_task(self._collect())
+
+    async def _send_dashscope(self, event_type: str, **payload):
+        event = {
+            "event_id": f"event_{uuid.uuid4().hex}",
+            "type": event_type,
+            **payload,
+        }
+        await self._ws.send(json.dumps(event, ensure_ascii=False))
+
+    async def _collect_dashscope(self) -> str:
+        final = ""
+        async for message in self._ws:
+            if isinstance(message, bytes):
+                message = message.decode("utf-8")
+            event = json.loads(message)
+            event_type = event.get("type")
+            if event_type == "error":
+                error = event.get("error") or {}
+                raise RuntimeError(error.get("message") or "DashScope ASR error")
+            if event_type == "conversation.item.input_audio_transcription.text":
+                preview = f"{event.get('text') or ''}{event.get('stash') or ''}".strip()
+                if preview:
+                    self.latest = preview
+                    print(f"[asr] partial: {preview}", file=sys.stderr, flush=True)
+            elif event_type == "conversation.item.input_audio_transcription.completed":
+                final = str(event.get("transcript") or "").strip()
+                if final:
+                    self.latest = final
+            elif event_type == "session.finished":
+                break
+        return final or self.latest

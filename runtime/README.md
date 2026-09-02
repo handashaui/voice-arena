@@ -11,13 +11,14 @@ Launch this process from the repo root:
 ```
 python tools/run.py --bus ws
 python tools/run.py --stack fast --bus ws
+python tools/run.py --stack dashscope --bus ws
 python tools/run.py --bus stdio
 python tools/run.py --bus ws --persona owl
 python tools/run.py --bus ws --stub --text "冲上去用火球" --no-tts --fake-llm
 tools/play.sh --stack current
 ```
 
-`--stack current|fast` loads `configs/stacks/<name>.yaml` (default `current`).
+`--stack current|fast|dashscope` loads `configs/stacks/<name>.yaml` (default `current`).
 `--stub` talks to `tools/stub_bus.py` instead of Godot.
 `files` is controller-only (sandbox `data/desktop`). `scene` is a wire verb (cave <-> desktop).
 `--text` injects one command and skips mic / VAD / ASR.
@@ -40,7 +41,7 @@ Prompt: `runtime/trainer_prompt.md`.
 Logs: `data/battles/*.jsonl`.
 
 Deps: `runtime/pyproject.toml` (same stack as UserSimulator, plus `sounddevice` for local mic).
-Gateway: `LITELLM_API_KEY`, or `ANTHROPIC_AUTH_TOKEN` from `~/.claude/settings.json`.
+Credentials: `current` / `fast` use `LITELLM_API_KEY`, or `ANTHROPIC_AUTH_TOKEN` from `~/.claude/settings.json`; direct `dashscope` uses `DASHSCOPE_API_KEY`.
 Do not copy keys from other projects' `.env` files.
 
 Player-owned combos persist in `data/combos.json` (controller-only `combine` tool).

@@ -1,7 +1,6 @@
 """LLM：流式生成文本 + tool_calls。增量直接喂流式 TTS。"""
 
 import json
-import os
 from pathlib import Path
 
 from openai import AsyncOpenAI
@@ -41,6 +40,8 @@ class Llm:
         st = stack or get_stack()
         cfg = st.get("llm") or {}
         gw = st.get("gateway") or {}
+        from auth import service_api_key
+
         self._model = model or cfg.get("model") or MODEL
         self.model = self._model
         if temperature is not None:
@@ -56,7 +57,7 @@ class Llm:
         self.max_tokens = max_tokens
         base = cfg.get("base_url") or gw.get("base_url") or BASE_URL
         self._client = AsyncOpenAI(
-            base_url=base, api_key=os.environ["LITELLM_API_KEY"]
+            base_url=base, api_key=service_api_key(st, "llm")
         )
         self._tools = tools if tools is not None else _TOOLS
 

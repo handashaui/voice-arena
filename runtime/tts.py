@@ -1,10 +1,12 @@
-"""Tts: Fish Audio live websocket。文本流式喂入, 16k int16 pcm 流式产出。"""
+"""Streaming TTS for Fish Audio (LiteLLM) and direct DashScope."""
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
+import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -89,16 +91,22 @@ class TtsSession:
     """一次回复一条会话: start -> feed*N -> finish; audio() 持续产出 pcm 直到服务端收尾。"""
 
     def __init__(self, voice: str, stack=None):
-        """voice is a catalog key (fox-female) or a Fish reference_id."""
+        """voice is a stack voice id, catalog key, or Fish reference_id."""
         if not voice:
             raise ValueError("TtsSession requires a catalog key or reference_id")
         from stack import get_stack
 
-        catalog = load_catalog()
         st = stack or get_stack()
         cfg = st.get("tts") or {}
+        self._stack = st
+        self._provider = str(cfg.get("provider") or "fish").lower()
         self.voice = voice
-        self.reference_id = resolve_reference_id(voice, catalog)
+        if self._provider == "dashscope":
+            self.reference_id = voice
+            catalog = {}
+        else:
+            catalog = load_catalog()
+            self.reference_id = resolve_reference_id(voice, catalog)
         self._voice = self.reference_id
         self._url = cfg.get("url") or catalog.get("live_url") or URL
         self._model = cfg.get("model") or catalog.get("model") or MODEL
@@ -106,16 +114,42 @@ class TtsSession:
         self._format = cfg.get("format") or "pcm"
         self._latency = cfg.get("latency") or "balanced"
         self._chunk_length = int(cfg.get("chunk_length") or 100)
+        self._mode = cfg.get("mode") or "server_commit"
+        self._language = cfg.get("language") or "Chinese"
+        self._workspace_env = str(cfg.get("workspace_env") or "DASHSCOPE_WORKSPACE_ID")
+        self._pending_text = False
         self._ws = None
 
     async def start(self):
+        from auth import service_api_key
+
+        url = self._url
+        if self._provider == "dashscope" and "model=" not in url:
+            url += ("&" if "?" in url else "?") + f"model={self._model}"
+        headers = {
+            "Authorization": f"Bearer {service_api_key(self._stack, 'tts')}"
+        }
+        workspace = os.environ.get(self._workspace_env)
+        if self._provider == "dashscope" and workspace:
+            headers["X-DashScope-WorkSpace"] = workspace
         self._ws = await websockets.connect(
-            self._url,
-            additional_headers={
-                "Authorization": f"Bearer {os.environ['LITELLM_API_KEY']}"
-            },
+            url,
+            additional_headers=headers,
             open_timeout=8,
         )
+        if self._provider == "dashscope":
+            await self._send({
+                "event_id": f"event_{uuid.uuid4().hex}",
+                "type": "session.update",
+                "session": {
+                    "voice": self._voice,
+                    "mode": self._mode,
+                    "language_type": self._language,
+                    "response_format": self._format,
+                    "sample_rate": self._rate,
+                },
+            })
+            return
         await self._send({
             "event": "start",
             "request": {
@@ -129,14 +163,40 @@ class TtsSession:
         })
 
     async def feed(self, text: str):
+        if self._provider == "dashscope":
+            if not text:
+                return
+            self._pending_text = True
+            await self._send({
+                "event_id": f"event_{uuid.uuid4().hex}",
+                "type": "input_text_buffer.append",
+                "text": text,
+            })
+            return
         await self._send({"event": "text", "text": text})
 
     async def flush(self):
-        """提示 Fish 把已收到的文本先合成, 不等 chunk_length 攒满。"""
+        """Ask the provider to synthesize buffered text now."""
+        if self._provider == "dashscope":
+            if not self._pending_text:
+                return
+            self._pending_text = False
+            await self._send({
+                "event_id": f"event_{uuid.uuid4().hex}",
+                "type": "input_text_buffer.commit",
+            })
+            return
         await self._send({"event": "flush"})
 
     async def finish(self):
         """文本发完时调用; 音频继续从 audio() 流出直到服务端 finish 事件。"""
+        if self._provider == "dashscope":
+            await self.flush()
+            await self._send({
+                "event_id": f"event_{uuid.uuid4().hex}",
+                "type": "session.finish",
+            })
+            return
         await self._send({"event": "flush"})
         await self._send({"event": "stop"})
 
@@ -144,18 +204,33 @@ class TtsSession:
         """产出 int16 pcm 块; 只有 finish(reason=stop) 算正常结束, 其他 reason 抛错。"""
         pending = b""
         async for message in self._ws:
-            event = ormsgpack.unpackb(message)
-            name = event.get("event")
-            if name == "audio":
-                pending += event["audio"]
-                usable = len(pending) - len(pending) % 2   # int16 对齐, 奇数尾字节留到下一块
-                if usable:
-                    yield np.frombuffer(pending[:usable], dtype="<i2")
-                    pending = pending[usable:]
-            elif name == "finish":
-                if event.get("reason") != "stop":
-                    raise RuntimeError(event.get("message", "fish audio finish error"))
-                break
+            if self._provider == "dashscope":
+                if isinstance(message, bytes):
+                    message = message.decode("utf-8")
+                event = json.loads(message)
+                name = event.get("type")
+                if name == "error":
+                    error = event.get("error") or {}
+                    raise RuntimeError(error.get("message") or "DashScope TTS error")
+                if name == "response.audio.delta":
+                    pending += base64.b64decode(event.get("delta") or "")
+                elif name == "session.finished":
+                    break
+                else:
+                    continue
+            else:
+                event = ormsgpack.unpackb(message)
+                name = event.get("event")
+                if name == "audio":
+                    pending += event["audio"]
+                elif name == "finish":
+                    if event.get("reason") != "stop":
+                        raise RuntimeError(event.get("message", "fish audio finish error"))
+                    break
+            usable = len(pending) - len(pending) % 2
+            if usable:
+                yield np.frombuffer(pending[:usable], dtype="<i2")
+                pending = pending[usable:]
         await self._ws.close()
 
     async def abort(self):
@@ -165,4 +240,7 @@ class TtsSession:
         self._ws = None
 
     async def _send(self, payload: dict):
-        await self._ws.send(ormsgpack.packb(payload))
+        if self._provider == "dashscope":
+            await self._ws.send(json.dumps(payload, ensure_ascii=False))
+        else:
+            await self._ws.send(ormsgpack.packb(payload))
