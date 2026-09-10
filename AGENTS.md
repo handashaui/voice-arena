@@ -15,7 +15,7 @@ TTS voices: `contracts/voices.json`.
 TTS uses `persona_default` in `contracts/voices.json`; unknown persona falls back to fox.
 v1 includes both transports: stdio (NDJSON, logs on stderr) and websocket (one JSON text frame per object).
 Do not invent new message types for new skills; add a row to `skills.json` and keep using `verb: "cast"`.
-Arena props ride `state.payload.objects[]` (`kind` in `water|trigger|hidden|earth_wall`), not `entities`.
+Arena props ride `state.payload.objects[]` (`kind` in `water|trigger|hidden|earth_wall|swamp|nest_rock|boulder`), not `entities`.
 The live room is a code-drawn dry-dirt valley (`game/valley_map.gd`), not `layout-f-bowl.jpg`.
 Named markers: `pocket` `yard` `nest` `nest_rock` `lowland` `boulder_zone` `rim` (pixels in `docs/params.md`); `state.payload.markers` reports them.
 Pocket spawns four `kind=earth_wall` (`pocket-wall-n/s/e/w`, `intact`) that fully enclose the pit (N/S 176×18, W/E 18×166, corners overlap, collision on).
@@ -23,12 +23,12 @@ Visuals are a 3/4 box: brick cap + south face `WALL_FACE_S` 48 px (band 40-56); 
 Kitsu visual `BODY_PX` 38 (hit radius 18) so she reads as a creature in the cell.
 `magma_fall` wells pixel blobs/particles from the feet and melts the near wall as bricks; do not use a ColorRect slab.
 `flame_dash` that touches a wall sets `gap`; a `fireball` dies on an intact wall (pixel spark burst) and does not pass through.
-In-engine kit clips: `tools/record_skill.sh fireball` (Godot Movie Maker → `out/kit-fireball.avi`, gitignored). `--kit-clip` hides HP/MP bars and the name plaque. Do not drop image-model GIFs into `docs/design/tutorial/`.
+In-engine kit clips: `tools/record_skill.sh fireball` (Godot Movie Maker → `out/kit-fireball.avi`, gitignored). Turtle: `turtle_wall` / `turtle_charge`. `--kit-clip` hides HP/MP bars and the name plaque. Do not drop image-model GIFs into `docs/design/tutorial/`.
 Tutorial cameras live in `game/camera_director.gd` (`pocket_tight` / `pull_out` / `push_in` / `full_arena`). The camera does not follow the fox. `state.payload.cam` is the live recipe. Record: `tools/record_skill.sh pull_out` and `push_in`. Headless: `python3 tools/test_cam.py`.
 Headless VFX proof: `python3 tools/test_vfx.py`.
 Magma-cave `water-1` / `stalactite-1` / `hidden-1` / old covers are gone.
 `c1` spawns in `pocket` (220, 400); `e1` idles at `nest` (980, 360). Headless proof: `python3 tools/test_map.py`.
-World cues the controller must not scrape from chat are `type: "world_event"` (`object_changed`, `creature_sense`, plus `event` tokens such as `boss_charges`, `match_over`).
+World cues the controller must not scrape from chat are `type: "world_event"` (`object_changed`, `creature_sense`, plus `event` tokens such as `boss_walled`, `boss_charges`, `boss_stunned`, `boss_peek`, `boss_boulder`, `match_over`).
 The player loop matches `payload.event` against one `plan_when` slot (`runtime/plan.py`) and fires stored tools with no extra LLM turn. Not a wire verb; do not add wait/dodge.
 Player-owned combos are one controller-only `combine` tool (`runtime/combo.py`). Persist `data/combos.json`. `cast` of the new kit id expands to the two source `cast`s. Not a wire verb; do not add fuse/learn/craft.
 Companion memory is controller-only (`runtime/memory.py`). Persist `data/memory.json` (inspect-then-update, not an append log). After `match_over` (or a dropped `c1`/`e1`), inspect player orders + outcome, inject a short 羁绊 block into the persona prompt, and `speech` one recall line. Not a wire verb; do not add remember/recall/bond.
@@ -38,9 +38,10 @@ A new player order or a new `plan_when` replaces the slot; there is no timeout.
 A later `speech_start` epoch bump does not drop a waiting slot.
 Object use is one `interact` tool/verb (`target` is an `objects[]` id, optional `intent` string) in `game/world.gd`.
 Do not add drink/smash/look/comfort as verbs.
-岩龟 Boulder is `e1`, rule-driven (charge / fire shield / stun window). Do not drive it with `runtime/trainer.py`.
-Headless boss AI is off unless `--boss-ai` or `VA_BOSS_AI=1`. Map proof: `python3 tools/test_map.py`.
-Kitsu fire-fear is one flag on the fox persona (`runtime/fear.py`). `creature_sense` `fear` (or a fire-shield cue / `e1` phase) sets it; player speech 别怕/没事/绕到水边 clears it and steps toward `water-1`. While on, forward `move` into the fire is dropped. Not a comfort verb.
+岩龟 Boulder is `e1`, rule-driven in `game/world.gd` `_tick_boss` (idle / windup / charge / shell / peek / stunned). Do not drive it with `runtime/trainer.py`. Agent cannot command `e1`.
+Headless / `--no-boss-ai` stay `idle` and do not enclose. `--boss-ai` or `VA_BOSS_AI=1` runs enclose, swamp, earth charge, falling stone, shell/peek. A controller `action` with `actor: e1` holds AI 60 s so tune tools work.
+`state.payload.e1.phase` is the live phase. Headless proof: `python3 tools/test_turtle.py`. Map proof: `python3 tools/test_map.py`.
+Kitsu fire-fear is one flag on the fox persona (`runtime/fear.py`). `creature_sense` `fear` sets it; player speech 别怕/没事/绕到水边 clears it. Not a comfort verb. The live turtle has no fire shield.
 Kitsu charge-scared is extra speech on a dodge (`runtime/scared.py`), not fire-fear and not a dodge verb. `boss_charges` / e1 charge phase + off-lane `move` (or a `plan_when` dodge that fires) still dodges and TTS 「好怕……」.
 Fireball willing range is 640 px (`runtime/reach.py`, `docs/params.md`). Opening 火球术 from spawn is too far (TTS 「太远了，打不了」, no `cast`); after one `MOVE_BURST_PX` close-in it fires. Not a range verb.
 Additive wire is documented as **v1.1**; envelope `v` stays integer `1`.

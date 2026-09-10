@@ -77,6 +77,9 @@ var _name_label: Label
 var display_name := ""
 var ignore_hits := false
 var show_shield := false
+var hit_scale := 1.0
+var in_shell := false
+var speed_scale := 1.0
 
 
 func setup(p_id: String, p_team: int, p_pos: Vector2, p_facing: Vector2, p_tex: Dictionary, p_faces_right: bool, p_arena: Vector2, chroma: ShaderMaterial, p_radius: float = BODY_RADIUS) -> void:
@@ -339,10 +342,10 @@ func _do_move() -> void:
 				cstate = "idle"
 			return
 		facing = to_t.normalized()
-		velocity = facing * move_speed
+		velocity = facing * move_speed * speed_scale
 	elif _move_dir:
 		facing = _dir
-		velocity = _dir * move_speed
+		velocity = _dir * move_speed * speed_scale
 	move_and_slide()
 	if _move_dir and (is_on_wall() or _against_edge()):
 		_stop_now()
@@ -513,14 +516,26 @@ func take_hit(dmg: float, kb: Vector2) -> void:
 		return
 	if ignore_hits:
 		return
-	hp = maxf(0.0, hp - dmg)
+	var amt := dmg * hit_scale
+	hp = maxf(0.0, hp - amt)
 	if hp <= 0.0:
 		_die()
+		return
+	if hit_scale <= 0.1:
+		# Shell chip: almost no damage, no stun.
 		return
 	_knockback = kb
 	_stun_left = STUN_SECS
 	_clear_move()
 	cstate = "stunned"
+
+
+func apply_damage(dmg: float) -> void:
+	if cstate == "dead":
+		return
+	hp = maxf(0.0, hp - dmg)
+	if hp <= 0.0:
+		_die()
 
 
 func apply_stun(secs: float) -> void:
@@ -685,7 +700,9 @@ func _refresh_visuals() -> void:
 	if _mp_fill:
 		_mp_fill.size.x = 32.0 * mp_ratio
 	modulate = Color(1, 1, 1, 1)
-	if show_shield:
+	if in_shell:
+		modulate = Color(0.52, 0.44, 0.36)
+	elif show_shield:
 		modulate = Color(1.0, 0.45, 0.18)
 	elif cstate == "stunned":
 		modulate = Color(1.0, 0.7, 0.7)

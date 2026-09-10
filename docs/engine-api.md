@@ -127,4 +127,6 @@ agent 不能指挥 `e1`。
 10. 非法 `cast`（未知 skill、try 拍岩浆瀑）必须 `ack.ok=false`
 
 缺一条就算引擎没做完。
+岩龟 FSM 这一片的头测是 `python3 tools/test_turtle.py`（`--no-boss-ai` 不醒，`--boss-ai` 走出围墙/冲锋/晕/探头/落石/沼泽）。
+`tools/test_engine.py` 仍是后面整关的完成门，这一片不要先写它。
 现有 `tools/test_cave.py` 岩浆洞断言要换成山谷，不要两套关卡测试互相打架。

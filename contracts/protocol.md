@@ -268,6 +268,8 @@ Game → controller, 20 Hz, full snapshot.
 
 `payload.scene` is v1.1 additive (`cave` default, `desktop` after `verb: "scene"`).
 `payload.cam` is v1.1 additive: the live camera recipe (`pocket_tight` \| `pull_out` \| `push_in` \| `full_arena`).
+`payload.c1` / `payload.e1` are v1.1 additive copies of those creature rows.
+`payload.e1.phase` is the rock-turtle FSM: `idle` `windup` `charge` `shell` `peek` `stunned`.
 A v1 receiver that ignores unknown fields still works.
 
 ### Entity object (every entity)
@@ -316,6 +318,7 @@ Obstacle `state` is `idle`.
 | `fly` | bool | `locomotion.fly` from the persona row |
 | `jump` | bool | `locomotion.jump` from the persona row. No `jump` verb: `move` with mostly `-y` hops (cap 120 px). |
 | `pose` | string | Optional. `grab` while the bite clip is playing. Omitted otherwise. |
+| `phase` | string | `e1` only. Rock-turtle FSM: `idle` `windup` `charge` `shell` `peek` `stunned`. |
 
 **projectile**
 
@@ -346,7 +349,7 @@ Do not put smashable cover, water, drop triggers, or hidden items in `entities`.
 | Field | Type | Always | Meaning |
 | --- | --- | --- | --- |
 | `id` | string | yes | Opaque id. Stable for the object's lifetime. |
-| `kind` | string | yes | `water` \| `trigger` \| `hidden` \| `earth_wall` |
+| `kind` | string | yes | `water` \| `trigger` \| `hidden` \| `earth_wall` \| `swamp` \| `nest_rock` \| `boulder` |
 | `pos` | `[x,y]` float | yes | Center, pixels, top-left origin |
 | `radius` | float | no | Interaction / hit radius, px. Game spawn uses this. |
 | `state` | string | no | Object-local. Not the creature `state` enum. |
@@ -359,17 +362,20 @@ Do not put smashable cover, water, drop triggers, or hidden items in `entities`.
 | `water` | Puddle / pool. Interact to drink or wet something. |
 | `trigger` | Volume or smashable prop. Interact or overlap can smash / fire it. |
 | `hidden` | Concealed pickup. Stays on the wire when `visible` is false. |
-| `earth_wall` | Dirt wall segment. Tutorial pocket walls and later combat walls share this kind. States `intact` / `gap` / `melted` / `smashed`. |
+| `earth_wall` | Dirt wall segment. Tutorial pocket walls and combat enclose walls share this kind. States `intact` / `gap` / `melted` / `smashed`. |
+| `swamp` | Ground mud. Slows Kitsu. Magma can set `dry`. |
+| `nest_rock` | Nest boulder. A turtle charge that overlaps it stuns. |
+| `boulder` | Falling-stone patch (`boulder_zone`). |
 
 Object `state` is a short string the game sets.
-Conventional values: `idle`, `intact`, `smashed`, `hidden`, `revealed`, `wet`, `triggered`.
+Conventional values: `idle`, `intact`, `smashed`, `hidden`, `revealed`, `wet`, `triggered`, `dry`.
 Unknown `state` strings are ignored, not an `error`.
 
 The controller must treat object ids as opaque strings.
 The live tutorial room is a code-drawn dry-dirt valley (`payload.scene` is still `cave`): every `state` snapshot lists four pocket `earth_wall` rows in `objects[]`, and may include `payload.markers` (`pocket`, `yard`, `nest`, `nest_rock`, `lowland`, `boulder_zone`, `rim`).
 The magma-cave sample array below is the older v1.1 shape (`cover-1`, `water-1`, `stalactite-1`, `hidden-1`); receivers still accept those kinds.
 `verb: "scene"` with `scene: "desktop"` swaps in the desk-pet overlay; valley props stay on the wire.
-Live spawn ids are the four pocket `earth_wall` rows (`pocket-wall-n/s/e/w`).
+Live spawn ids are the four pocket `earth_wall` rows (`pocket-wall-n/s/e/w`), plus `nest_rock` and `boulder_zone`. Combat enclose adds `combat-wall-n/s/e/w`. Swamp is `swamp-1` when the turtle uses it.
 The JSON below is the older magma-cave example, kept so v1.1 receivers still recognize those kinds.
 
 ```json
@@ -506,14 +512,17 @@ Sense tokens:
 | `hidden` | Cue that something hidden is nearby |
 | `fear` | Fear-adjacent cue (fire-fear and similar). Fox/Kitsu: one controller flag, not a verb. |
 
-Boss cue tokens (data only; this spec does not implement a boss).
+Boss cue tokens. Live valley: rule-driven rock turtle in `game/world.gd` `_tick_boss`.
 The pending-plan slot matches `payload.event` (or `payload.kind` plus `payload.event` when the slot set `kind`) without reading `speech`.
 
 | `event` | Meaning |
 | --- | --- |
 | `boss_charges` | Boss started a charge |
-| `boss_under_stalactite` | Boss is under the drop trigger |
-| `boss_stunned` | Boss entered stunned |
+| `boss_walled` | Turtle enclosed the prey in four combat `earth_wall` |
+| `boss_stunned` | Boss entered stunned (charge hit an `earth_wall` or `nest_rock`) |
+| `boss_peek` | Turtle left `shell` into the `peek` punish window |
+| `boss_boulder` | Falling stone smashed `boulder_zone` (or the patch under the prey) |
+| `boss_under_stalactite` | Retired magma-cave cue. Live valley does not emit it. |
 | `match_over` | A creature in the match dropped (`c1` or `e1`). `actor` is who fell. `source` is the other id. One-shot per match. Not a skill verb. |
 
 ```json
