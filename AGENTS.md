@@ -23,8 +23,9 @@ Visuals are a 3/4 box: brick cap + south face `WALL_FACE_S` 48 px (band 40-56); 
 Kitsu visual `BODY_PX` 38 (hit radius 18) so she reads as a creature in the cell.
 `magma_fall` wells pixel blobs/particles from the feet and melts the near wall as bricks; do not use a ColorRect slab.
 `flame_dash` that touches a wall sets `gap`; a `fireball` dies on an intact wall (pixel spark burst) and does not pass through.
-In-engine kit clips: `tools/record_skill.sh fireball` (Godot Movie Maker → `out/kit-fireball.avi`, gitignored). Turtle: `turtle_wall` / `turtle_charge`. `--kit-clip` hides HP/MP bars and the name plaque. Do not drop image-model GIFs into `docs/design/tutorial/`.
+In-engine kit clips: `tools/record_skill.sh fireball` (Godot Movie Maker → `out/kit-fireball.avi`, gitignored). Turtle: `turtle_wall` / `turtle_charge`. Trainer enter: `trainer_enter`. `--kit-clip` hides HP/MP bars and the name plaque. Ordinary clips park the on-screen trainer so fireball shots stay clean. Do not drop image-model GIFs into `docs/design/tutorial/`.
 Tutorial cameras live in `game/camera_director.gd` (`pocket_tight` / `pull_out` / `push_in` / `full_arena`). The camera does not follow the fox. `state.payload.cam` is the live recipe. Record: `tools/record_skill.sh pull_out` and `push_in`. Headless: `python3 tools/test_cam.py`.
+On-screen tutorial trainer is `game/trainer.gd`, a pixel person at Kitsu's 38 px scale. It follows `state.payload.beat` (`meet` `try` `exit1` `fight1` `fail` `teach` `exit2` `fight2` `pact` `home`). Not a va-bus verb. Not `e1`. `--beat=meet` / `play_beat` for tests. Headless: `python3 tools/test_trainer.py`. Do not drive this puppet with `runtime/trainer.py`.
 Headless VFX proof: `python3 tools/test_vfx.py`.
 Magma-cave `water-1` / `stalactite-1` / `hidden-1` / old covers are gone.
 `c1` spawns in `pocket` (220, 400); `e1` idles at `nest` (980, 360). Headless proof: `python3 tools/test_map.py`.
@@ -78,7 +79,7 @@ A leftover `HTTP_PROXY` makes LiteLLM/ASR/TTS `ConnectTimeout`; `loop.py` adds `
 VAD/ASR/LLM/TTS are ported from UserSimulator. LLM must parse `delta.tool_calls[].function.name` / `.arguments`.
 Contract tests: `.venv/bin/python tools/test_controller.py`.
 
-Opponent trainer: `runtime/trainer.py` commands `e1` (no mic).
+LLM opponent trainer: `runtime/trainer.py` commands `e1` (no mic). This is not the on-screen tutorial puppet in `game/trainer.gd`.
 Launch: `tools/run_opponent.sh` attaches to `ws://127.0.0.1:9080` and does not spawn Godot.
 Do not hello as `c1` from the trainer.
 Default model is stack `trainer_llm.model` (`dashscope/qwen3.7-flash`, thinking off); override `VA_OPPONENT_MODEL` or `--model`.

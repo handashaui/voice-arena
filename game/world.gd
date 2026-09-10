@@ -38,6 +38,11 @@ const _BootFlowGD := preload("res://boot_flow.gd")
 const _ValleyMapGD := preload("res://valley_map.gd")
 const _VfxGD := preload("res://vfx.gd")
 const _CamGD := preload("res://camera_director.gd")
+const _TrainerGD := preload("res://trainer.gd")
+const BEATS := ["meet", "try", "exit1", "fight1", "fail", "teach", "exit2", "fight2", "pact", "home"]
+const TRAINER_OUTSIDE := Vector2(360, 400)
+const TRAINER_NEAR_POCKET := Vector2(348, 400)
+const TRAINER_PARK := Vector2(1240, 680)
 const PROJ_DEFAULTS := {
 	"speed": 400.0,
 	"damage": 16.0,
@@ -99,6 +104,10 @@ var _heat_ward_left := {}
 var _cam: Node = null
 var _cam_test := false
 var _cam_test_pushed := false
+var _trainer = null
+var _beat := ""
+var _cli_beat := ""
+var _trainer_parked := false
 
 
 func _ready() -> void:
@@ -115,16 +124,21 @@ func _ready() -> void:
 	_parse_loco_demo()
 	_parse_kit_clip()
 	_parse_cam_test()
+	_parse_beat()
 	_spawn_creatures()
+	_spawn_trainer()
 	_spawn_valley_objects()
 	bus = $Bus
 	bus.start(self)
 	_build_hud()
 	_maybe_boot()
 	if _loco_demo:
+		_park_trainer()
 		_start_loco_demo()
 	elif _kit_clip != "":
 		_start_kit_clip()
+	else:
+		play_beat(_cli_beat if _cli_beat != "" else "meet")
 
 
 func _physics_process(delta: float) -> void:
@@ -273,7 +287,7 @@ func _want_boot() -> bool:
 		return false
 	for a in OS.get_cmdline_user_args():
 		var s := str(a)
-		if s == "--skip-boot" or s == "--loco-demo" or s == "--cam-test" or s.begins_with("--kit-clip"):
+		if s == "--skip-boot" or s == "--loco-demo" or s == "--cam-test" or s.begins_with("--kit-clip") or s.begins_with("--beat"):
 			return false
 	return true
 
@@ -383,6 +397,129 @@ func _parse_cam_test() -> void:
 			_cam_test = true
 
 
+func _parse_beat() -> void:
+	var args := OS.get_cmdline_user_args()
+	var i := 0
+	while i < args.size():
+		var a := str(args[i])
+		if a.begins_with("--beat="):
+			_cli_beat = a.substr(7).strip_edges()
+		elif a == "--beat" and i + 1 < args.size():
+			i += 1
+			_cli_beat = str(args[i]).strip_edges()
+		i += 1
+	if _cli_beat != "" and not BEATS.has(_cli_beat):
+		_cli_beat = "meet"
+
+
+func play_beat(name: String) -> void:
+	var n := name.strip_edges()
+	if not BEATS.has(n):
+		n = "meet"
+	var prev := _beat
+	_beat = n
+	if prev != n:
+		emit_world_event("beat", n, {})
+	if scene_id != SCENE_CAVE:
+		_apply_scene(SCENE_CAVE)
+	_apply_beat_world(n)
+	_steer_trainer(n)
+
+
+func _apply_beat_world(n: String) -> void:
+	match n:
+		"meet", "try":
+			play_cam("pocket_tight")
+		"exit1", "exit2":
+			if objects.has("pocket-wall-e"):
+				var st := str(objects["pocket-wall-e"].get("state", "intact"))
+				if st == "intact":
+					_set_earth_wall_state(objects["pocket-wall-e"], "melted")
+		"fight1", "fight2", "pact":
+			play_cam("full_arena")
+		"fail":
+			if scene_id != SCENE_CAVE:
+				_apply_scene(SCENE_CAVE)
+			_restore_earth_walls()
+		"teach":
+			play_cam("pocket_tight")
+		"home":
+			if scene_id != SCENE_CAVE:
+				_apply_scene(SCENE_CAVE)
+			play_cam("full_arena")
+		_:
+			pass
+
+
+func _steer_trainer(n: String) -> void:
+	if _trainer == null or _trainer_parked:
+		return
+	if scene_id == SCENE_DESKTOP:
+		_trainer.visible = false
+		_trainer.apply_stop()
+		return
+	_trainer.visible = true
+	if _trainer.has_method("set_bars_visible"):
+		_trainer.set_bars_visible(false)
+	var pocket: Vector2 = _ValleyMapGD.MARKERS["pocket"]
+	var yard: Vector2 = _ValleyMapGD.MARKERS["yard"]
+	var nest: Vector2 = _ValleyMapGD.MARKERS["nest"]
+	match n:
+		"meet", "try":
+			_place_trainer(TRAINER_OUTSIDE, Vector2.LEFT, false)
+		"exit1", "exit2":
+			_place_trainer(yard, Vector2.RIGHT, true)
+		"fight1":
+			_place_trainer(yard, Vector2.LEFT, true)
+		"fail":
+			if _trainer.position.distance_to(TRAINER_NEAR_POCKET) < 24.0:
+				_trainer.position = yard
+			_place_trainer(TRAINER_NEAR_POCKET, Vector2.LEFT, true)
+		"teach":
+			if _east_wall_open():
+				_place_trainer(pocket, Vector2.LEFT, true)
+			else:
+				_place_trainer(pocket, Vector2.LEFT, false)
+		"fight2":
+			_place_trainer(yard, Vector2.RIGHT, true)
+		"pact":
+			_place_trainer(Vector2(nest.x - 80.0, yard.y), Vector2.RIGHT, true)
+		"home":
+			_place_trainer(yard, Vector2.LEFT, true)
+		_:
+			_place_trainer(TRAINER_OUTSIDE, Vector2.LEFT, false)
+
+
+func _place_trainer(pos: Vector2, face: Vector2, walk: bool) -> void:
+	if _trainer == null:
+		return
+	_trainer.facing = face if face.length() > 0.0001 else Vector2.LEFT
+	if walk and _trainer.position.distance_to(pos) > 14.0:
+		_trainer.apply_move_point(pos, float(_trainer.native_speed))
+	else:
+		_trainer.position = pos
+		_trainer.apply_stop()
+
+
+func _park_trainer() -> void:
+	_trainer_parked = true
+	if _trainer == null:
+		return
+	_trainer.visible = false
+	_trainer.apply_stop()
+	_trainer.position = TRAINER_PARK
+
+
+func _spawn_trainer() -> void:
+	var t = _TrainerGD.new()
+	var tex: Dictionary = t.make_textures() if t.has_method("make_textures") else {}
+	t.setup("trainer", -1, TRAINER_OUTSIDE, Vector2.LEFT, tex, true, Vector2(ARENA_W, ARENA_H), _chroma)
+	add_child(t)
+	if t.has_method("become_puppet"):
+		t.become_puppet()
+	_trainer = t
+
+
 func play_cam(name: String) -> void:
 	if _cam and _cam.has_method("play"):
 		_cam.play(name)
@@ -404,6 +541,19 @@ func _start_kit_clip() -> void:
 	if _hud:
 		_hud.visible = false
 	var turtle := _kit_clip in ["turtle_wall", "turtle_charge"]
+	var trainer_clip := _kit_clip == "trainer_enter"
+	if trainer_clip:
+		_beat = "meet"
+		_trainer_parked = false
+		if _trainer:
+			_trainer.visible = true
+			_trainer.position = TRAINER_OUTSIDE
+			_trainer.facing = Vector2.LEFT
+			_trainer.apply_stop()
+			if _trainer.has_method("set_bars_visible"):
+				_trainer.set_bars_visible(false)
+	else:
+		_park_trainer()
 	var e1 = creatures.get(BOSS_ID)
 	if e1:
 		if turtle:
@@ -437,6 +587,11 @@ func _start_kit_clip() -> void:
 			delay = 0.05
 			hold = 3.4
 			skill = ""
+		"trainer_enter":
+			delay = 0.55
+			hold = 4.2
+			skill = ""
+			get_tree().create_timer(delay).timeout.connect(_clip_trainer_enter)
 		"turtle_wall":
 			delay = 0.35
 			hold = 3.4
@@ -503,6 +658,16 @@ func _start_kit_clip() -> void:
 	get_tree().create_timer(delay + hold).timeout.connect(func() -> void:
 		get_tree().quit(0)
 	)
+
+
+func _clip_trainer_enter() -> void:
+	if objects.has("pocket-wall-e"):
+		_set_earth_wall_state(objects["pocket-wall-e"], "melted")
+	if _trainer:
+		_trainer.visible = true
+		if _trainer.has_method("set_bars_visible"):
+			_trainer.set_bars_visible(false)
+		_trainer.apply_move_point(_ValleyMapGD.MARKERS["pocket"], float(_trainer.native_speed))
 
 
 func _clip_pull_out() -> void:
@@ -1201,10 +1366,16 @@ func export_state() -> Dictionary:
 		"entities": entities,
 		"objects": _export_objects(),
 	}
+	payload["beat"] = _beat if BEATS.has(_beat) else "meet"
 	if not c1_row.is_empty():
 		payload["c1"] = c1_row
 	if not e1_row.is_empty():
 		payload["e1"] = e1_row
+	if _trainer:
+		var trow: Dictionary = _trainer.export_entity()
+		trow["visible"] = _trainer.visible
+		payload["trainer"] = trow
+		entities.append(trow)
 	if _arena_map and _arena_map.has_method("export_markers"):
 		payload["markers"] = _arena_map.export_markers()
 	if _cam:
@@ -1288,6 +1459,9 @@ func _apply_scene(dest: String) -> void:
 		if e1:
 			e1.visible = false
 			e1.apply_stop()
+		if _trainer:
+			_trainer.visible = false
+			_trainer.apply_stop()
 		if _hud:
 			_hud.text = "va-bus v1  desk pet"
 	else:
@@ -1300,6 +1474,10 @@ func _apply_scene(dest: String) -> void:
 				c1.apply_hop(0.0)
 		if e1:
 			e1.visible = true
+		if _trainer and not _trainer_parked:
+			_trainer.visible = true
+			if _trainer.has_method("set_bars_visible"):
+				_trainer.set_bars_visible(false)
 		if _hud:
 			_hud.text = "va-bus v1  persona=%s" % _player_persona
 	_tick_object_visuals()

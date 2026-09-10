@@ -233,6 +233,23 @@ Tutorial cameras (`game/camera_director.gd`) do not follow the fox.
 `state.payload.cam` is the live recipe name. Record: `tools/record_skill.sh pull_out` / `push_in`. Headless: `python3 tools/test_cam.py`.
 The `desk` recipe is skipped in this slice (desktop snaps to `full_arena` so the overlay is not cropped).
 
+On-screen trainer puppet (`game/trainer.gd`) follows `state.payload.beat`.
+Not a verb. Not `e1`. Not `runtime/trainer.py`.
+Same scale family as Kitsu (`BODY_PX` 38). Pixel, nearest-neighbor.
+`--beat=meet|try|exit1|...` and `play_beat` are scene service, like cameras.
+Ordinary `--kit-clip` parks the puppet; `trainer_enter` walks in after the east wall melts.
+Headless: `python3 tools/test_trainer.py`. Record: `tools/record_skill.sh trainer_enter`.
+
+| Beat | Trainer |
+| --- | --- |
+| `meet` / `try` | East of the east wall, outside the pocket cell. |
+| `exit1` / `exit2` | East wall `melted`/`gap`, walk into `yard`. |
+| `fight1` | Stay in the yard. Do not command the turtle. |
+| `fail` | Walk back toward the pocket as walls rise / `push_in`. `scene` stays cave. |
+| `teach` | Inside the pocket with Kitsu. |
+| `fight2` / `pact` | Valley yard / nest approach. Turtle-down is later. |
+| `home` | Idle in the valley. Do not teleport onto the desktop. |
+
 | Field | Value | Why |
 | --- | --- | --- |
 | Boulder hp | 400 | Tank. Not a 1v1 fox. |
@@ -306,6 +323,7 @@ Do not add a `range` verb.
 | Valley map / pocket walls / Boulder | `game/valley_map.gd`, `game/world.gd` (`_spawn_valley_objects`, `_tick_boss`). Headless: `python3 tools/test_map.py`, `python3 tools/test_turtle.py`. |
 | Pixel VFX / kit clips | `game/vfx.gd`. Burst / dash trail / magma / line / ward. Record: `tools/record_skill.sh fireball`. Headless: `python3 tools/test_vfx.py`. |
 | Tutorial cameras | `game/camera_director.gd`. Recipes `pocket_tight` / `pull_out` / `push_in` / `full_arena`. Record: `tools/record_skill.sh pull_out`. Headless: `python3 tools/test_cam.py`. |
+| On-screen trainer | `game/trainer.gd`. Follows `state.payload.beat`. `--beat=` / `play_beat`. Headless: `python3 tools/test_trainer.py`. Clip: `tools/record_skill.sh trainer_enter`. |
 | Kitsu charge-scared | `runtime/scared.py`. Extra `speech` on dodge `move` while `boss_charges`. |
 | Fireball willing range | `runtime/reach.py` `FIREBALL_WILLING_RANGE_PX` 640. Spawn 火球术 is too far; after one 140 px burst it fires. |
 | Desktop companion / file grab | `runtime/files.py` (sandbox `data/desktop`); `game/world.gd` `_verb_scene`. Headless: `python3 tools/test_desktop.py`. |
