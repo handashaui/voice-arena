@@ -187,7 +187,7 @@ def ensure_imported() -> None:
 
 def main() -> None:
     ensure_imported()
-    proc = bd.spawn_game(str(ROOT), "stdio", 9080, extra=[])
+    proc = bd.spawn_game(str(ROOT), "stdio", 9080, extra=["--beat=home"])
     try:
         live_checks(bd.StdioBus(proc))
     finally:

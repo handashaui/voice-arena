@@ -154,6 +154,7 @@ Headless timing check against the real Godot arena:
 python3 tools/tune_check.py
 python3 tools/test_cave.py
 python3 tools/test_desktop.py
+python3 tools/test_engine.py
 ```
 
 `test_cave.py` passes `--boss-ai` so 岩龟 Boulder actually charges. Headless without that flag leaves the boss idle.

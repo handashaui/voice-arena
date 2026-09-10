@@ -1,0 +1,64 @@
+{
+  "extra": ["--no-boss-ai"],
+  "steps": [
+    {"op": "hello", "actor": "c1", "persona": "fox"},
+    {"op": "gate", "id": 1, "check": "hello_fox"},
+    {"op": "gate", "id": 2, "check": "meet"},
+
+    {"op": "beat", "name": "try"},
+    {"op": "action", "verb": "cast", "skill": "nope", "aim": {"dx": 1.0, "dy": 0.0}, "expect_ok": false, "code": ["unknown_skill"]},
+    {"op": "action", "verb": "cast", "skill": "magma_fall", "aim": {"x": 299.0, "y": 400.0}, "expect_ok": false, "code": ["busy", "bad_args"]},
+    {"op": "action", "verb": "cast", "skill": "fireball", "aim": {"dx": 1.0, "dy": 0.0}, "proj": {"damage": 99, "radius": 40, "speed": 800}, "expect_ok": false, "code": ["busy", "bad_args"]},
+    {"op": "action", "verb": "cast", "skill": "fireball", "aim": {"dx": 1.0, "dy": 0.0}, "expect_ok": true, "watch": "fireball_wall"},
+    {"op": "gate", "id": 3, "check": "try_min_fireball"},
+    {"op": "gate", "id": 10, "check": "illegal_cast"},
+
+    {"op": "beat", "name": "exit1"},
+    {"op": "wait_cam", "cam": "full_arena", "timeout": 6.0},
+    {"op": "gate", "id": 4, "check": "exit1"},
+
+    {"op": "action", "verb": "rest", "on": true, "expect_ok": true},
+    {"op": "wait_s", "s": 2.6},
+    {"op": "action", "verb": "rest", "on": false, "expect_ok": true},
+
+    {"op": "action", "verb": "cast", "skill": "fireball", "aim": {"dx": 1.0, "dy": 0.0}, "proj": {"damage": 8, "radius": 8, "speed": 320}, "expect_ok": true},
+    {"op": "wait_s", "s": 1.4},
+    {"op": "action", "verb": "cast", "skill": "fireball", "aim": {"dx": 1.0, "dy": 0.0}, "proj": {"damage": 22, "radius": 20, "speed": 420}, "expect_ok": true},
+    {"op": "wait_s", "s": 1.4},
+    {"op": "action", "verb": "rest", "on": true, "expect_ok": true},
+    {"op": "wait_s", "s": 2.6},
+    {"op": "action", "verb": "rest", "on": false, "expect_ok": true},
+    {"op": "action", "verb": "cast", "skill": "magma_fall", "tx": 520.0, "ty": 400.0, "expect_ok": true},
+    {"op": "wait_s", "s": 1.4},
+    {"op": "action", "verb": "cast", "skill": "fire_line", "aim": {"dx": 1.0, "dy": 0.0}, "proj": {"lifetime": 1.2, "radius": 6, "damage": 10}, "expect_ok": true},
+    {"op": "wait_s", "s": 1.2},
+    {"op": "action", "verb": "cast", "skill": "flame_dash", "aim": {"dx": 1.0, "dy": 0.0}, "proj": {"speed": 300, "lifetime": 0.12, "damage": 10}, "expect_ok": true},
+    {"op": "wait_s", "s": 0.9},
+    {"op": "action", "verb": "cast", "skill": "flame_bite", "aim": {"dx": 1.0, "dy": 0.0}, "proj": {"damage": 18, "radius": 30}, "expect_ok": true},
+    {"op": "wait_s", "s": 0.5},
+    {"op": "action", "verb": "cast", "skill": "heat_ward", "aim": {"dx": 1.0, "dy": 0.0}, "proj": {"lifetime": 1.6}, "expect_ok": true},
+    {"op": "gate", "id": 5, "check": "kit_skills"},
+
+    {"op": "action", "verb": "move", "x": 520.0, "y": 400.0, "expect_ok": true},
+    {"op": "wait_s", "s": 1.6},
+    {"op": "beat", "name": "fight1"},
+    {"op": "wait_events", "events": ["boss_walled", "boss_charges", "boss_stunned", "boss_peek"], "phases": ["shell", "stunned", "peek"], "timeout": 22.0},
+    {"op": "gate", "id": 6, "check": "turtle_fsm"},
+
+    {"op": "beat", "name": "fail"},
+    {"op": "wait_cam", "cam": "pocket_tight", "timeout": 6.0},
+    {"op": "action", "verb": "scene", "scene": "desktop", "expect_ok": false, "code": ["busy", "bad_args"]},
+    {"op": "gate", "id": 7, "check": "fail"},
+
+    {"op": "beat", "name": "fight2"},
+    {"op": "wait_s", "s": 0.6},
+    {"op": "gate", "id": 8, "check": "fight2"},
+
+    {"op": "beat", "name": "home"},
+    {"op": "action", "verb": "scene", "scene": "desktop", "expect_ok": true},
+    {"op": "wait_scene", "scene": "desktop", "timeout": 3.0},
+    {"op": "action", "verb": "interact", "target": "notes.txt", "intent": "bite", "expect_ok": true},
+    {"op": "wait_s", "s": 0.4},
+    {"op": "gate", "id": 9, "check": "home"}
+  ]
+}

@@ -248,7 +248,8 @@ Headless: `python3 tools/test_trainer.py`. Record: `tools/record_skill.sh traine
 | `fail` | Walk back toward the pocket as walls rise / `push_in`. `scene` stays cave. |
 | `teach` | Inside the pocket with Kitsu. |
 | `fight2` / `pact` | Valley yard / nest approach. Turtle-down is later. |
-| `home` | Idle in the valley. Do not teleport onto the desktop. |
+| `home` | Idle in the valley. Do not teleport onto the desktop. `scene=desktop` is allowed only here; `interact` a `kind=file` object to bite. |
+| `fight2` | Turtle down (`e1` dead / `match_over`). |
 
 | Field | Value | Why |
 | --- | --- | --- |
@@ -268,6 +269,8 @@ Headless: `python3 tools/test_trainer.py`. Record: `tools/record_skill.sh traine
 
 `e1.phase` stays one of `idle` `windup` `charge` `shell` `peek` `stunned`.
 Cycle when AI is on: windup → enclose (`boss_walled`) → swamp → charge (`boss_charges`) → wall/rock stun (`boss_stunned`) or shell → peek (`boss_peek`) → falling stone (`boss_boulder`) → charge …
+`try` beat clamps `fireball` / `flame_dash` to catalog (or smaller) and rejects `magma_fall`, `fire_line`, and oversized proj overrides (`busy` / `bad_args`).
+`fight2` drops `e1`. `home` is the only beat that accepts `scene=desktop`; files are `objects[]` `kind=file`.
 World keeps ticking. No pause. No new va-bus verb.
 `world_event` tokens: `growl`, `boss_walled`, `boss_charges`, `boss_stunned`, `boss_peek`, `boss_boulder`, plus `object_changed`.
 `interact` is the only object verb.

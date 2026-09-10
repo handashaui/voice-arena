@@ -249,6 +249,9 @@ func _on_hello(conn: Dictionary, msg: Dictionary) -> void:
 	conn["actor"] = actor
 	if world.has_method("set_hud"):
 		world.set_hud("va-bus v1  persona=%s" % persona_id)
+	var beat := str(payload.get("beat", "")).strip_edges()
+	if beat != "" and world.has_method("play_beat"):
+		world.play_beat(beat)
 	var hello_ok := _envelope("hello_ok", str(msg.get("id", "")), {
 		"role": "game",
 		"protocol": 1,

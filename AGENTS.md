@@ -15,7 +15,7 @@ TTS voices: `contracts/voices.json`.
 TTS uses `persona_default` in `contracts/voices.json`; unknown persona falls back to fox.
 v1 includes both transports: stdio (NDJSON, logs on stderr) and websocket (one JSON text frame per object).
 Do not invent new message types for new skills; add a row to `skills.json` and keep using `verb: "cast"`.
-Arena props ride `state.payload.objects[]` (`kind` in `water|trigger|hidden|earth_wall|swamp|nest_rock|boulder`), not `entities`.
+Arena props ride `state.payload.objects[]` (`kind` in `water|trigger|hidden|earth_wall|swamp|nest_rock|boulder|file`), not `entities`.
 The live room is a code-drawn dry-dirt valley (`game/valley_map.gd`), not `layout-f-bowl.jpg`.
 Named markers: `pocket` `yard` `nest` `nest_rock` `lowland` `boulder_zone` `rim` (pixels in `docs/params.md`); `state.payload.markers` reports them.
 Pocket spawns four `kind=earth_wall` (`pocket-wall-n/s/e/w`, `intact`) that fully enclose the pit (N/S 176×18, W/E 18×166, corners overlap, collision on).
@@ -25,7 +25,8 @@ Kitsu visual `BODY_PX` 38 (hit radius 18) so she reads as a creature in the cell
 `flame_dash` that touches a wall sets `gap`; a `fireball` dies on an intact wall (pixel spark burst) and does not pass through.
 In-engine kit clips: `tools/record_skill.sh fireball` (Godot Movie Maker → `out/kit-fireball.avi`, gitignored). Turtle: `turtle_wall` / `turtle_charge`. Trainer enter: `trainer_enter`. `--kit-clip` hides HP/MP bars and the name plaque. Ordinary clips park the on-screen trainer so fireball shots stay clean. Do not drop image-model GIFs into `docs/design/tutorial/`.
 Tutorial cameras live in `game/camera_director.gd` (`pocket_tight` / `pull_out` / `push_in` / `full_arena`). The camera does not follow the fox. `state.payload.cam` is the live recipe. Record: `tools/record_skill.sh pull_out` and `push_in`. Headless: `python3 tools/test_cam.py`.
-On-screen tutorial trainer is `game/trainer.gd`, a pixel person at Kitsu's 38 px scale. It follows `state.payload.beat` (`meet` `try` `exit1` `fight1` `fail` `teach` `exit2` `fight2` `pact` `home`). Not a va-bus verb. Not `e1`. `--beat=meet` / `play_beat` for tests. Headless: `python3 tools/test_trainer.py`. Do not drive this puppet with `runtime/trainer.py`.
+On-screen tutorial trainer is `game/trainer.gd`, a pixel person at Kitsu's 38 px scale. It follows `state.payload.beat` (`meet` `try` `exit1` `fight1` `fail` `teach` `exit2` `fight2` `pact` `home`). Not a va-bus verb. Not `e1`. `--beat=meet` / `play_beat` / optional `hello.payload.beat` for tests. Headless: `python3 tools/test_trainer.py`. Do not drive this puppet with `runtime/trainer.py`.
+Engine completion gate (no mic, no model): `python3 tools/test_engine.py` drives `tools/kit_script.json`. Checklist: `docs/engine-api.md` 测试（引擎完成门）. `try` forces min fireball/dash and rejects magma/line/full-power. `scene=desktop` only on `home`. Desktop files are `objects[]` `kind=file`. `fight2` downs the turtle. No new verb. No pause.
 Headless VFX proof: `python3 tools/test_vfx.py`.
 Magma-cave `water-1` / `stalactite-1` / `hidden-1` / old covers are gone.
 `c1` spawns in `pocket` (220, 400); `e1` idles at `nest` (980, 360). Headless proof: `python3 tools/test_map.py`.
@@ -34,7 +35,7 @@ The player loop matches `payload.event` against one `plan_when` slot (`runtime/p
 Player-owned combos are one controller-only `combine` tool (`runtime/combo.py`). Persist `data/combos.json`. `cast` of the new kit id expands to the two source `cast`s. Not a wire verb; do not add fuse/learn/craft.
 Companion memory is controller-only (`runtime/memory.py`). Persist `data/memory.json` (inspect-then-update, not an append log). After `match_over` (or a dropped `c1`/`e1`), inspect player orders + outcome, inject a short 羁绊 block into the persona prompt, and `speech` one recall line. Not a wire verb; do not add remember/recall/bond.
 Desktop file grab is one controller-only `files` tool (`runtime/files.py`). Default sandbox `data/desktop` (override `VA_DESKTOP_SANDBOX`). Relative names cannot leave it; an absolute/`~/` path is allowed only when the player names it. Not a wire verb; do not add grab/mv/file_move.
-Cave <-> desktop is one wire verb `scene` (`cave`|`desktop`) in `game/world.gd`. `state.payload.scene` reports the live room. A successful `files` call is followed by `scene=desktop` (move also sets `pose=grab`). Headless: `python3 tools/test_desktop.py`. Do not rebuild Boulder.
+Cave <-> desktop is one wire verb `scene` (`cave`|`desktop`) in `game/world.gd`. `state.payload.scene` reports the live room. `scene=desktop` is only accepted on beat `home`. A successful `files` call is followed by `scene=desktop` (move also sets `pose=grab`). Headless: `python3 tools/test_desktop.py` (`--beat=home`). Do not rebuild Boulder.
 A new player order or a new `plan_when` replaces the slot; there is no timeout.
 A later `speech_start` epoch bump does not drop a waiting slot.
 Object use is one `interact` tool/verb (`target` is an `objects[]` id, optional `intent` string) in `game/world.gd`.
