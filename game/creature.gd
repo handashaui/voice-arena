@@ -3,8 +3,8 @@ extends CharacterBody2D
 
 const LAYER_CREATURE := 1
 const LAYER_WALL := 4
-const BODY_PX := 56.0
-const BODY_RADIUS := 24.0
+const BODY_PX := 38.0
+const BODY_RADIUS := 18.0
 const ARRIVE_PX := 10.0
 const CHARGE_PER_SEC := 1.0
 const REST_HP_PER_SEC := 15.0
@@ -115,31 +115,31 @@ func _ready() -> void:
 	add_child(cs)
 
 	_bars = Node2D.new()
-	_bars.position = Vector2(-20.0, -36.0)
+	_bars.position = Vector2(-16.0, -28.0)
 	add_child(_bars)
 	var hp_bg := ColorRect.new()
-	hp_bg.size = Vector2(40.0, 5.0)
+	hp_bg.size = Vector2(32.0, 4.0)
 	hp_bg.color = Color(0.12, 0.12, 0.12, 0.85)
 	_bars.add_child(hp_bg)
 	_hp_fill = ColorRect.new()
-	_hp_fill.size = Vector2(40.0, 5.0)
+	_hp_fill.size = Vector2(32.0, 4.0)
 	_hp_fill.color = Color(0.85, 0.25, 0.22)
 	_bars.add_child(_hp_fill)
 	var mp_bg := ColorRect.new()
-	mp_bg.position = Vector2(0.0, 6.0)
-	mp_bg.size = Vector2(40.0, 4.0)
+	mp_bg.position = Vector2(0.0, 5.0)
+	mp_bg.size = Vector2(32.0, 3.0)
 	mp_bg.color = Color(0.12, 0.12, 0.12, 0.85)
 	_bars.add_child(mp_bg)
 	_mp_fill = ColorRect.new()
-	_mp_fill.position = Vector2(0.0, 6.0)
-	_mp_fill.size = Vector2(40.0, 4.0)
+	_mp_fill.position = Vector2(0.0, 5.0)
+	_mp_fill.size = Vector2(32.0, 3.0)
 	_mp_fill.color = Color(0.25, 0.55, 0.95)
 	_bars.add_child(_mp_fill)
 
 	_name_label = Label.new()
 	_name_label.text = display_name if display_name != "" else eid
-	_name_label.position = Vector2(-20.0, 22.0)
-	_name_label.add_theme_font_size_override("font_size", 12)
+	_name_label.position = Vector2(-16.0, 16.0)
+	_name_label.add_theme_font_size_override("font_size", 11)
 	_name_label.add_theme_color_override("font_color", Color(0.92, 0.92, 0.92))
 	_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0))
 	_name_label.add_theme_constant_override("outline_size", 4)
@@ -148,7 +148,7 @@ func _ready() -> void:
 	_bubble = Label.new()
 	_bubble.visible = false
 	_bubble.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_bubble.position = Vector2(-70.0, -62.0)
+	_bubble.position = Vector2(-70.0, -48.0)
 	_bubble.size = Vector2(140.0, 22.0)
 	_bubble.add_theme_font_size_override("font_size", 14)
 	_bubble.add_theme_color_override("font_color", Color(1, 1, 1))
@@ -274,6 +274,8 @@ func is_grabbing() -> bool:
 func set_bars_visible(on: bool) -> void:
 	if _bars:
 		_bars.visible = on
+	if _name_label:
+		_name_label.visible = on
 
 
 func _physics_process(delta: float) -> void:
@@ -679,9 +681,9 @@ func _refresh_visuals() -> void:
 	var hp_ratio := 0.0 if hp_max <= 0.0 else clampf(hp / hp_max, 0.0, 1.0)
 	var mp_ratio := 0.0 if mp_max <= 0.0 else clampf(mp / mp_max, 0.0, 1.0)
 	if _hp_fill:
-		_hp_fill.size.x = 40.0 * hp_ratio
+		_hp_fill.size.x = 32.0 * hp_ratio
 	if _mp_fill:
-		_mp_fill.size.x = 40.0 * mp_ratio
+		_mp_fill.size.x = 32.0 * mp_ratio
 	modulate = Color(1, 1, 1, 1)
 	if show_shield:
 		modulate = Color(1.0, 0.45, 0.18)

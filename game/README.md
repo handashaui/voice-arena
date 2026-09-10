@@ -48,6 +48,8 @@ The driver completes hello, reads a 20 Hz `state`, sends `move` / `stop` / `char
 `c1` Kitsu at pocket (220, 400). `e1` is 岩龟 Boulder at nest (980, 360).
 Valley props in `state.payload.objects`: four `earth_wall` around the pocket (`pocket-wall-n/s/e/w`).
 Those four segments fully enclose the pit (overlapping corners, collision on).
+Each wall is a 3/4 box (brick cap + south face); magma is pixel blobs, not a ColorRect.
+`--kit-clip` hides HP/MP bars and the name plaque.
 `interact` is the only object verb. Boulder numbers: `docs/params.md`.
 Headless map proof: `python3 tools/test_map.py`. Pocket closed + fireball-on-wall: `python3 tools/test_vfx.py`.
 In-engine skill clip (Godot Movie Maker, writes `out/kit-<skill>.avi`, gitignored):

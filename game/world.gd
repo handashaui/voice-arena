@@ -363,8 +363,9 @@ func _start_kit_clip() -> void:
 	var cam := get_node_or_null("ArenaCam")
 	if cam:
 		cam.anchor_mode = Camera2D.ANCHOR_MODE_DRAG_CENTER
-		cam.position = _ValleyMapGD.MARKERS["pocket"]
-		cam.zoom = Vector2(2.5, 2.5)
+		# Shift south so the 48 px south facade stays in frame with a smaller Kitsu.
+		cam.position = _ValleyMapGD.MARKERS["pocket"] + Vector2(0, 22)
+		cam.zoom = Vector2(2.35, 2.35)
 	if _hud:
 		_hud.visible = false
 	var e1 = creatures.get(BOSS_ID)
@@ -379,29 +380,29 @@ func _start_kit_clip() -> void:
 		c1.mp = c1.mp_max
 		c1.hp = c1.hp_max
 		c1.facing = Vector2.RIGHT
-		if c1.has_method("set_display_name"):
-			c1.set_display_name("Kitsu")
+		if c1.has_method("set_bars_visible"):
+			c1.set_bars_visible(false)
 	_rise_earth_walls()
-	var hold := 3.2
+	var hold := 3.6
 	var skill := _kit_clip
 	var delay := 0.65
 	match skill:
 		"walls", "earth_cage", "earth_wall", "土墙围困":
 			delay = 0.05
-			hold = 2.4
+			hold = 3.4
 			skill = ""
 		"fireball":
-			hold = 3.5
+			hold = 3.8
 		"flame_dash":
-			hold = 2.8
-		"magma_fall":
 			hold = 3.2
+		"magma_fall":
+			hold = 4.2
 		"fire_line":
-			hold = 3.0
+			hold = 3.6
 		"flame_bite":
-			hold = 2.5
+			hold = 2.8
 		"heat_ward":
-			hold = 3.0
+			hold = 3.6
 		"earth_dash", "土冲锋":
 			hold = 2.6
 		_:
@@ -1455,12 +1456,7 @@ func _make_object_node(o: Dictionary) -> Node2D:
 	var r: float = float(o.get("radius", 16.0))
 	if kind == "earth_wall":
 		var sz: Vector2 = o.get("size", Vector2(r * 2.0, 18.0))
-		var vis := Sprite2D.new()
-		vis.name = "Vis"
-		vis.texture = PixelVfx.wall_tex(sz)
-		vis.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		vis.centered = true
-		n.add_child(vis)
+		_build_earth_wall_visual(n, sz, _wall_side(str(o["id"])))
 		var body := StaticBody2D.new()
 		body.name = "Body"
 		body.collision_layer = 4
@@ -1531,14 +1527,13 @@ func _tick_object_visuals() -> void:
 			node.visible = false
 			continue
 		node.visible = bool(o.get("visible", true))
+		if str(o.get("kind", "")) == "earth_wall":
+			# Cap/face/side tweens own melted and gap looks. Do not paint an orange slab.
+			continue
 		if str(o.get("state", "")) == "smashed":
 			node.modulate = Color(0.55, 0.55, 0.55, 0.7)
 		elif str(o.get("state", "")) == "triggered":
 			node.modulate = Color(0.7, 0.7, 0.7, 0.35)
-		elif str(o.get("state", "")) == "melted":
-			node.modulate = Color(0.85, 0.28, 0.08, 0.8)
-		elif str(o.get("state", "")) == "gap":
-			node.modulate = Color(0.45, 0.32, 0.22, 0.45)
 
 
 func _smash_cover(obj: Dictionary, from_interact: bool) -> void:
@@ -1766,7 +1761,7 @@ func _spawn_magma(c, target: Vector2, dir: Vector2, desc: Dictionary) -> void:
 func _spawn_fire_line(c, dir: Vector2, desc: Dictionary) -> void:
 	var reach := float(desc.get("range", 160.0))
 	var life := float(desc.get("lifetime", 1.6))
-	var width := float(desc.get("radius", 8.0)) * 1.6
+	var width := 4.0
 	var a: Vector2 = c.position + dir.normalized() * 12.0
 	var b: Vector2 = a + dir.normalized() * reach
 	PixelVfx.fire_line(_vfx_parent(), a, b, width, life)
@@ -1850,11 +1845,68 @@ func _set_earth_wall_state(obj: Dictionary, state: String) -> void:
 		if body:
 			body.collision_layer = 0 if open else 4
 			body.set_deferred("collision_layer", 0 if open else 4)
-		var vis := node.get_node_or_null("Vis")
-		if vis and open:
-			vis.scale = Vector2(1.0, 0.28 if state == "melted" else 0.22)
+		if state == "melted":
+			PixelVfx.melt_bricks(self, node)
+		elif state == "gap":
+			PixelVfx.gap_bricks(self, node)
 	var pos: Vector2 = obj["pos"]
 	emit_world_event("object_changed", state, {"object": str(obj["id"]), "pos": [pos.x, pos.y]})
+
+
+func _wall_side(oid: String) -> String:
+	if oid.ends_with("-n"):
+		return "n"
+	if oid.ends_with("-s"):
+		return "s"
+	if oid.ends_with("-e"):
+		return "e"
+	if oid.ends_with("-w"):
+		return "w"
+	return "s"
+
+
+func _build_earth_wall_visual(n: Node2D, sz: Vector2, side: String) -> void:
+	var cap := Sprite2D.new()
+	cap.name = "Cap"
+	cap.texture = PixelVfx.wall_tex(sz, 0.0, false)
+	cap.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	cap.centered = true
+	cap.z_index = 0
+	n.add_child(cap)
+	var face_h := _ValleyMapGD.WALL_FACE_N
+	var face_w := sz.x
+	match side:
+		"s":
+			face_h = _ValleyMapGD.WALL_FACE_S
+			face_w = sz.x + _ValleyMapGD.WALL_SIDE_PX * 2.0
+		"n":
+			face_h = _ValleyMapGD.WALL_FACE_N
+			face_w = sz.x
+		"e", "w":
+			face_h = _ValleyMapGD.WALL_FACE_END
+			face_w = sz.x
+	var face := Sprite2D.new()
+	face.name = "Face"
+	face.texture = PixelVfx.wall_tex(Vector2(face_w, face_h), 0.32, true)
+	face.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	face.centered = false
+	face.position = Vector2(-face_w * 0.5, sz.y * 0.5)
+	face.z_index = 2
+	n.add_child(face)
+	if side == "e" or side == "w":
+		var side_w: float = _ValleyMapGD.WALL_SIDE_PX
+		var side_h: float = sz.y + _ValleyMapGD.WALL_FACE_END
+		var side_spr := Sprite2D.new()
+		side_spr.name = "Side"
+		side_spr.texture = PixelVfx.wall_tex(Vector2(side_w, side_h), 0.18, true)
+		side_spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		side_spr.centered = false
+		if side == "w":
+			side_spr.position = Vector2(-sz.x * 0.5 - side_w, -sz.y * 0.5)
+		else:
+			side_spr.position = Vector2(sz.x * 0.5, -sz.y * 0.5)
+		side_spr.z_index = 1
+		n.add_child(side_spr)
 
 
 func _rise_earth_walls() -> void:
@@ -1867,16 +1919,23 @@ func _rise_earth_walls() -> void:
 		var node: Node2D = o.get("node")
 		if node == null:
 			continue
-		var sz: Vector2 = o.get("size", Vector2(18, 18))
-		var vis := node.get_node_or_null("Vis")
-		if vis == null:
-			continue
-		vis.scale = Vector2(1.0, 0.08)
-		vis.position = Vector2(0.0, sz.y * 0.46)
+		var cap := node.get_node_or_null("Cap")
+		var face := node.get_node_or_null("Face")
+		var side_n := node.get_node_or_null("Side")
 		var tw := create_tween()
 		tw.set_parallel(true)
-		tw.tween_property(vis, "scale", Vector2.ONE, 0.55).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		tw.tween_property(vis, "position", Vector2.ZERO, 0.55).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		if cap:
+			cap.scale = Vector2(1.0, 0.35)
+			cap.modulate.a = 0.55
+			tw.tween_property(cap, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			tw.tween_property(cap, "modulate:a", 1.0, 0.22)
+		if face:
+			# Grow face height down from the cap. Do not squash a flat stamp.
+			face.scale = Vector2(1.0, 0.04)
+			tw.tween_property(face, "scale:y", 1.0, 0.62).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		if side_n:
+			side_n.scale = Vector2(1.0, 0.06)
+			tw.tween_property(side_n, "scale:y", 1.0, 0.58).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func _ack(ok: bool, verb: String, epoch: int, actor: String, code: String, msg: String) -> Dictionary:

@@ -5,12 +5,15 @@ Proves:
   - four earth_wall segments fully enclose the pocket (no walk-out gap)
   - a fireball aimed at pocket-wall-e dies on the wall and does not pass through
   - magma_fall melts the near wall and then c1 can leave
+  - visual body is 36-40 px, south wall face is 40-56 px
+  - magma is not a ColorRect; kit clips hide HP/MP and the name plaque
 
 Usage:
   python3 tools/test_vfx.py
 """
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 import time
@@ -222,12 +225,76 @@ def live_checks(bus) -> None:
     ok("c1 left through melted wall pos=%s" % last_pos)
 
 
+def _const_float(src: str, name: str) -> float:
+    m = re.search(r"const %s := ([0-9.]+)" % re.escape(name), src)
+    if not m:
+        fail("%s missing" % name)
+    return float(m.group(1))
+
+
+def _func_body(src: str, sig: str) -> str:
+    i = src.find(sig)
+    if i < 0:
+        fail("%s missing" % sig)
+    rest = src[i:]
+    nxt = rest.find("\nstatic func ", 8)
+    nxt2 = rest.find("\nfunc ", 8)
+    cuts = [c for c in (nxt, nxt2) if c > 0]
+    end = min(cuts) if cuts else len(rest)
+    return rest[:end]
+
+
+def source_checks() -> None:
+    creature = (ROOT / "game" / "creature.gd").read_text(encoding="utf-8")
+    body_px = _const_float(creature, "BODY_PX")
+    radius = _const_float(creature, "BODY_RADIUS")
+    if not 36.0 <= body_px <= 40.0:
+        fail("BODY_PX %s not in 36-40 (Kitsu must read as a creature in a cell)" % body_px)
+    if not 16.0 <= radius <= 20.0:
+        fail("BODY_RADIUS %s not in 16-20" % radius)
+    ok("BODY_PX=%.0f BODY_RADIUS=%.0f" % (body_px, radius))
+
+    valley = (ROOT / "game" / "valley_map.gd").read_text(encoding="utf-8")
+    face_s = _const_float(valley, "WALL_FACE_S")
+    face_n = _const_float(valley, "WALL_FACE_N")
+    if not 40.0 <= face_s <= 56.0:
+        fail("WALL_FACE_S %s not in 40-56 (south facade must have height)" % face_s)
+    if face_n >= face_s:
+        fail("north face %s must stay thinner than south %s" % (face_n, face_s))
+    ok("WALL_FACE_S=%.0f WALL_FACE_N=%.0f" % (face_s, face_n))
+
+    vfx = (ROOT / "game" / "vfx.gd").read_text(encoding="utf-8")
+    magma = _func_body(vfx, "static func magma_pool")
+    if "ColorRect" in magma:
+        fail("magma_pool still uses ColorRect")
+    if "blob_tex" not in magma and "Blob" not in magma:
+        fail("magma_pool has no pixel blobs")
+    if "CPUParticles2D" not in magma:
+        fail("magma_pool has no welling particles")
+    ok("magma_pool is blobs+particles, not a ColorRect")
+
+    world = (ROOT / "game" / "world.gd").read_text(encoding="utf-8")
+    if 'name = "Cap"' not in world or 'name = "Face"' not in world:
+        fail("earth wall visual missing Cap/Face 3/4 box")
+    if 'name = "Side"' not in world:
+        fail("east/west walls missing side face")
+    if "scale:y" not in world:
+        fail("rise tween must grow face height")
+    clip = _func_body(world, "func _start_kit_clip")
+    if "set_bars_visible(false)" not in clip:
+        fail("kit clip must hide HP/MP bars")
+    if 'set_display_name("Kitsu")' in clip:
+        fail("kit clip must not show a Kitsu name plaque")
+    ok("kit clip hides bars and name; walls are 3/4 boxes")
+
+
 def ensure_imported() -> None:
     cache = ROOT / "game" / ".godot" / "global_script_class_cache.cfg"
-    if cache.is_file():
+    txt = cache.read_text(encoding="utf-8") if cache.is_file() else ""
+    if "PixelVfx" in txt and "ValleyMap" in txt:
         return
     godot = bd.find_godot()
-    print("importing Godot project (class cache missing)")
+    print("importing Godot project (class cache missing PixelVfx/ValleyMap)")
     r = subprocess.run(
         [godot, "--headless", "--editor", "--quit", "--path", str(ROOT / "game")],
         capture_output=True,
@@ -242,6 +309,7 @@ def ensure_imported() -> None:
 
 
 def main() -> None:
+    source_checks()
     ensure_imported()
     proc = bd.spawn_game(str(ROOT), "stdio", 9080)
     try:

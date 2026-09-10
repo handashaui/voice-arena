@@ -72,8 +72,8 @@ A point on the wall (`x=0` / `y=0` / far edge) is also a burst, not a teleport t
 
 | Field | Default (fox / v1) | owl placeholder | weasel placeholder | Why |
 | --- | --- | --- | --- | --- |
-| hit radius | 24 px | 24 | 24 | Visual body is ~56 px. Hit circle is under half of that so fat sprites do not snag walls. Old 20 px was a bit stingy. |
-| visual height | 56 px | 56 | 56 | `BODY_PX`. Art scale, not a combat number. |
+| hit radius | 18 px | 18 | 18 | Visual body is ~38 px. Hit circle stays under half so she does not snag the pocket walls. |
+| visual height | 38 px | 38 | 38 | `BODY_PX`. Creature in a cell, not a portrait in a frame. |
 | `hp` / `hp_max` | 100 | 70 | 120 | Fox medium. Owl is fragile flyer. Weasel has to stand in melee. |
 | `mp` / `mp_max` | 50 | 60 | 40 | Owl casts more. Weasel is stamina/HP, not a battery. |
 | arrive epsilon | 10 px | 10 | 10 | Point-move stop radius. About half a body. |
@@ -120,7 +120,7 @@ Applied in `game/world.gd` `_tick_clashes` / `resolve_projectile_clash` and `gam
 | `fireball` | projectile | **0.45 s** | **0** | **400** px/s | 14 | 16 | 2.8 s | 0.8 s | 120 | 12 | **2× fox move (200)**. Half-arena (640 px) in **1.6 s**. From x=200 a ball reaches x=900 in 1.75 s, inside the 2.8 s lifetime (max travel 1120 px). Spoken 火球术 at charge=0 still fires. Charge is a damage bonus: half → 24 dmg; full → 32 dmg. Several hits to KO a 100 HP fox. Windup is a readable telegraph after the 1 s voice beat. |
 | `spark` | projectile | 0.22 s | 0 | 360 px/s | 8 | 8 | 2.0 s | 0.45 s | 40 | 4 | Fox no-charge poke. Clashes with dart (similar band). Does not clash with fireball (ratio 3.5); the fireball eats it. |
 
-Cast origin is `self` plus 32 px along facing (`ORIGIN_OFFSET`), just outside the 24 px body.
+Cast origin is `self` plus 32 px along facing (`ORIGIN_OFFSET`), just outside the 18 px body.
 Omitted projectile fields (a skill that forgets `speed`) fall back to the fireball-ish defaults in `game/world.gd` so a forgotten row still arrives instead of crawling.
 
 ### Other v1 skills
@@ -195,23 +195,29 @@ A controller `action` that names `actor: e1` holds the AI for 60 s.
 | `boulder_zone` | (760, 220) | Falling-stone mark. |
 | `rim` | (640, 48) | Valley rim. |
 
-| Id | kind | Live pos | size | Role |
+| Id | kind | Live pos | size (collision) | Role |
 | --- | --- | --- | --- | --- |
-| `pocket-wall-n` | `earth_wall` | (220, 326) | 176×18 | North pocket wall, `intact`. Spans full outer width. |
-| `pocket-wall-s` | `earth_wall` | (220, 474) | 176×18 | South pocket wall, `intact`. Spans full outer width. |
-| `pocket-wall-w` | `earth_wall` | (141, 400) | 18×166 | West pocket wall, `intact`. Spans full outer height. |
-| `pocket-wall-e` | `earth_wall` | (299, 400) | 18×166 | East pocket wall, `intact`. Spans full outer height. |
+| `pocket-wall-n` | `earth_wall` | (220, 326) | 176×18 | North pocket wall, `intact`. Spans full outer width. Far cap, thin face. |
+| `pocket-wall-s` | `earth_wall` | (220, 474) | 176×18 | South pocket wall, `intact`. Spans full outer width. 48 px south facade. |
+| `pocket-wall-w` | `earth_wall` | (141, 400) | 18×166 | West pocket wall, `intact`. Spans full outer height. Cap + side face. |
+| `pocket-wall-e` | `earth_wall` | (299, 400) | 18×166 | East pocket wall, `intact`. Spans full outer height. Cap + side face. |
 
-Wall thickness is 18 px.
+Collision thickness is 18 px.
+Visuals are a 3/4 box: brick TOP cap (the 18 px thickness) plus a SOUTH FACE.
+South face is **48 px** in screen y (`WALL_FACE_S`, band 40-56) so you cannot casually see over the near wall.
+North face is 10 px (far cap).
+East/west add a 12 px side face and a 48 px south stub so corners stay closed.
 N/S span the outer box and W/E span the outer box, so every corner is an 18×18 overlap.
-No walk-out gap. Collision is on from t=0; the rise tween is visual only.
+No walk-out gap. Collision is on from t=0; the rise tween grows **face height**, not a squashed flat stamp.
 States: `intact` / `gap` / `melted` / `smashed`.
-`flame_dash` that touches a wall sets `gap`. `magma_fall` sets the near wall `melted`.
+`flame_dash` that touches a wall sets `gap`.
+`magma_fall` wells pixel blobs from the feet and melts the near wall as bricks (no ColorRect slab).
 A `fireball` dies on an intact wall (spark burst) and does not pass through.
 Same object class as future combat walls.
 Magma-cave `water-1` / `stalactite-1` / `hidden-1` / old covers are gone.
 Headless proof: `python3 tools/test_map.py` and `python3 tools/test_vfx.py`.
 In-engine skill clips (Godot Movie Maker, gitignored): `tools/record_skill.sh fireball`.
+`--kit-clip` hides HP/MP bars and the name plaque.
 
 | Field | Value | Why |
 | --- | --- | --- |
