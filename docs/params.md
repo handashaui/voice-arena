@@ -218,6 +218,17 @@ Magma-cave `water-1` / `stalactite-1` / `hidden-1` / old covers are gone.
 Headless proof: `python3 tools/test_map.py` and `python3 tools/test_vfx.py`.
 In-engine skill clips (Godot Movie Maker, gitignored): `tools/record_skill.sh fireball`.
 `--kit-clip` hides HP/MP bars and the name plaque.
+Tutorial cameras (`game/camera_director.gd`) do not follow the fox.
+
+| Recipe | Zoom | Position (FIXED_TOP_LEFT) | Duration | When |
+| --- | --- | --- | --- | --- |
+| `pocket_tight` | **2.1** (band 2.0-2.2) | frames the pit | snap | Start / after `push_in`. Kit clips that need the cell. |
+| `pull_out` | 2.1 → 1 | pit frame → `(0,0)` | **1.4 s** (band 1.2-1.6) | East wall `melted` / `gap`. Settles to `full_arena`. |
+| `push_in` | 1 → 2.1 | `(0,0)` → pit frame | **1.4 s** | Walls rise. Settles to `pocket_tight`. |
+| `full_arena` | 1 | `(0,0)` | snap | Combat lock after `pull_out`. |
+
+`state.payload.cam` is the live recipe name. Record: `tools/record_skill.sh pull_out` / `push_in`. Headless: `python3 tools/test_cam.py`.
+The `desk` recipe is skipped in this slice (desktop snaps to `full_arena` so the overlay is not cropped).
 
 | Field | Value | Why |
 | --- | --- | --- |
@@ -284,6 +295,7 @@ Do not add a `range` verb.
 | Wire examples | `contracts/protocol.md` (must match this file) |
 | Valley map / pocket walls / Boulder | `game/valley_map.gd`, `game/world.gd` (`_spawn_valley_objects`, `_tick_boss`). Headless: `python3 tools/test_map.py`. |
 | Pixel VFX / kit clips | `game/vfx.gd`. Burst / dash trail / magma / line / ward. Record: `tools/record_skill.sh fireball`. Headless: `python3 tools/test_vfx.py`. |
+| Tutorial cameras | `game/camera_director.gd`. Recipes `pocket_tight` / `pull_out` / `push_in` / `full_arena`. Record: `tools/record_skill.sh pull_out`. Headless: `python3 tools/test_cam.py`. |
 | Kitsu charge-scared | `runtime/scared.py`. Extra `speech` on dodge `move` while `boss_charges`. |
 | Fireball willing range | `runtime/reach.py` `FIREBALL_WILLING_RANGE_PX` 640. Spawn 火球术 is too far; after one 140 px burst it fires. |
 | Desktop companion / file grab | `runtime/files.py` (sandbox `data/desktop`); `game/world.gd` `_verb_scene`. Headless: `python3 tools/test_desktop.py`. |

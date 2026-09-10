@@ -7,6 +7,8 @@
 #   tools/record_skill.sh magma_fall
 #   tools/record_skill.sh fire_line
 #   tools/record_skill.sh heat_ward
+#   tools/record_skill.sh pull_out
+#   tools/record_skill.sh push_in
 #   tools/record_skill.sh all
 set -euo pipefail
 
@@ -57,7 +59,7 @@ record_one() {
 }
 
 if [[ "${SKILL}" == "all" ]]; then
-  for s in fireball flame_dash walls magma_fall fire_line heat_ward; do
+  for s in fireball flame_dash walls magma_fall fire_line heat_ward pull_out push_in; do
     record_one "$s"
   done
 else

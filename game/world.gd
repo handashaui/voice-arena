@@ -28,6 +28,7 @@ const _ProjectileGD := preload("res://projectile.gd")
 const _BootFlowGD := preload("res://boot_flow.gd")
 const _ValleyMapGD := preload("res://valley_map.gd")
 const _VfxGD := preload("res://vfx.gd")
+const _CamGD := preload("res://camera_director.gd")
 const PROJ_DEFAULTS := {
 	"speed": 400.0,
 	"damage": 16.0,
@@ -84,6 +85,9 @@ var _cave_pos := Vector2(220.0, 400.0)
 var _have_cave_pos := false
 var _kit_clip := ""
 var _heat_ward_left := {}
+var _cam: Node = null
+var _cam_test := false
+var _cam_test_pushed := false
 
 
 func _ready() -> void:
@@ -99,6 +103,7 @@ func _ready() -> void:
 	_parse_boss_ai()
 	_parse_loco_demo()
 	_parse_kit_clip()
+	_parse_cam_test()
 	_spawn_creatures()
 	_spawn_valley_objects()
 	bus = $Bus
@@ -145,7 +150,6 @@ func _build_arena() -> void:
 	var cam := Camera2D.new()
 	cam.name = "ArenaCam"
 	cam.enabled = true
-	# Full-arena lock (camera recipes are a later PR).
 	cam.anchor_mode = Camera2D.ANCHOR_MODE_FIXED_TOP_LEFT
 	cam.position = Vector2.ZERO
 	cam.zoom = Vector2.ONE
@@ -156,6 +160,12 @@ func _build_arena() -> void:
 	cam.limit_bottom = int(ARENA_H)
 	add_child(cam)
 	cam.make_current()
+	_cam = _CamGD.new()
+	_cam.name = "PlayCam"
+	add_child(_cam)
+	_cam.bind(cam)
+	_cam.settled.connect(_on_cam_settled)
+	play_cam("pocket_tight")
 	walls = [
 		{"id": "wall-n", "pos": Vector2(640, 8), "size": Vector2(1280, 16), "facing": Vector2(0, 1)},
 		{"id": "wall-s", "pos": Vector2(640, 712), "size": Vector2(1280, 16), "facing": Vector2(0, -1)},
@@ -252,7 +262,7 @@ func _want_boot() -> bool:
 		return false
 	for a in OS.get_cmdline_user_args():
 		var s := str(a)
-		if s == "--skip-boot" or s == "--loco-demo" or s.begins_with("--kit-clip"):
+		if s == "--skip-boot" or s == "--loco-demo" or s == "--cam-test" or s.begins_with("--kit-clip"):
 			return false
 	return true
 
@@ -356,16 +366,30 @@ func _parse_kit_clip() -> void:
 		i += 1
 
 
+func _parse_cam_test() -> void:
+	for a in OS.get_cmdline_user_args():
+		if str(a) == "--cam-test":
+			_cam_test = true
+
+
+func play_cam(name: String) -> void:
+	if _cam and _cam.has_method("play"):
+		_cam.play(name)
+
+
+func _on_cam_settled(name: String) -> void:
+	if not _cam_test or _cam_test_pushed:
+		return
+	if name != "full_arena":
+		return
+	_cam_test_pushed = true
+	get_tree().create_timer(0.4).timeout.connect(_restore_earth_walls)
+
+
 func _start_kit_clip() -> void:
 	_boss_ai = false
 	match_live = true
 	_any_bound = true
-	var cam := get_node_or_null("ArenaCam")
-	if cam:
-		cam.anchor_mode = Camera2D.ANCHOR_MODE_DRAG_CENTER
-		# Shift south so the 48 px south facade stays in frame with a smaller Kitsu.
-		cam.position = _ValleyMapGD.MARKERS["pocket"] + Vector2(0, 22)
-		cam.zoom = Vector2(2.35, 2.35)
 	if _hud:
 		_hud.visible = false
 	var e1 = creatures.get(BOSS_ID)
@@ -383,6 +407,7 @@ func _start_kit_clip() -> void:
 		if c1.has_method("set_bars_visible"):
 			c1.set_bars_visible(false)
 	_rise_earth_walls()
+	play_cam("pocket_tight")
 	var hold := 3.6
 	var skill := _kit_clip
 	var delay := 0.65
@@ -391,6 +416,19 @@ func _start_kit_clip() -> void:
 			delay = 0.05
 			hold = 3.4
 			skill = ""
+		"pull_out":
+			delay = 0.55
+			hold = 3.4
+			skill = ""
+			get_tree().create_timer(delay).timeout.connect(_clip_pull_out)
+		"push_in":
+			delay = 0.55
+			hold = 3.4
+			skill = ""
+			play_cam("full_arena")
+			if objects.has("pocket-wall-e"):
+				_set_earth_wall_state(objects["pocket-wall-e"], "melted")
+			get_tree().create_timer(delay).timeout.connect(_clip_push_in)
 		"fireball":
 			hold = 3.8
 		"flame_dash":
@@ -436,6 +474,21 @@ func _start_kit_clip() -> void:
 	)
 
 
+func _clip_pull_out() -> void:
+	_clip_cast("magma_fall")
+	var c = creatures.get("c1")
+	if c:
+		c.apply_move_point(Vector2(520.0, 400.0), float(c.native_speed))
+
+
+func _clip_push_in() -> void:
+	var c = creatures.get("c1")
+	if c:
+		c.position = _ValleyMapGD.MARKERS["pocket"]
+		c.apply_stop()
+	_restore_earth_walls()
+
+
 func _clip_cast(skill: String) -> void:
 	if not creatures.has("c1"):
 		return
@@ -452,6 +505,7 @@ func _clip_cast(skill: String) -> void:
 
 
 func _start_loco_demo() -> void:
+	play_cam("full_arena")
 	if creatures.has("c1"):
 		creatures["c1"].apply_move_point(Vector2(1040.0, 360.0), Creature.DEFAULT_SPEED)
 	if creatures.has("e1"):
@@ -1094,6 +1148,14 @@ func export_state() -> Dictionary:
 	}
 	if _arena_map and _arena_map.has_method("export_markers"):
 		payload["markers"] = _arena_map.export_markers()
+	if _cam:
+		payload["cam"] = str(_cam.get("recipe"))
+		if _cam.has_method("export_pos"):
+			payload["cam_pos"] = _cam.export_pos()
+		if _cam.has_method("export_zoom"):
+			payload["cam_zoom"] = _cam.export_zoom()
+	else:
+		payload["cam"] = "full_arena"
 	return payload
 
 
@@ -1119,6 +1181,13 @@ func _verb_scene(c, p: Dictionary, epoch: int) -> Dictionary:
 		return _ack(false, "scene", epoch, c.eid, "bad_args", "scene must be cave or desktop")
 	if dest != scene_id:
 		_apply_scene(dest)
+	if dest == SCENE_DESKTOP:
+		play_cam("full_arena")
+	elif dest == SCENE_CAVE:
+		if _east_wall_open():
+			play_cam("full_arena")
+		else:
+			play_cam("pocket_tight")
 	if pose == "grab":
 		if c.has_method("play_grab"):
 			c.play_grab()
@@ -1851,6 +1920,9 @@ func _set_earth_wall_state(obj: Dictionary, state: String) -> void:
 			PixelVfx.gap_bricks(self, node)
 	var pos: Vector2 = obj["pos"]
 	emit_world_event("object_changed", state, {"object": str(obj["id"]), "pos": [pos.x, pos.y]})
+	if str(obj.get("id", "")) == "pocket-wall-e" and state in ["melted", "gap"]:
+		if _cam and str(_cam.get("recipe")) == "pocket_tight":
+			play_cam("pull_out")
 
 
 func _wall_side(oid: String) -> String:
@@ -1907,6 +1979,39 @@ func _build_earth_wall_visual(n: Node2D, sz: Vector2, side: String) -> void:
 			side_spr.position = Vector2(sz.x * 0.5, -sz.y * 0.5)
 		side_spr.z_index = 1
 		n.add_child(side_spr)
+
+
+func _east_wall_open() -> bool:
+	if not objects.has("pocket-wall-e"):
+		return false
+	return str(objects["pocket-wall-e"].get("state", "intact")) in ["melted", "gap", "smashed"]
+
+
+func _reset_earth_wall_visual(n: Node2D) -> void:
+	for child_name in ["Cap", "Face", "Side"]:
+		var s = n.get_node_or_null(child_name)
+		if s:
+			s.modulate = Color.WHITE
+			s.scale = Vector2.ONE
+
+
+func _restore_earth_walls() -> void:
+	for oid in objects.keys():
+		var o: Dictionary = objects[oid]
+		if str(o.get("kind", "")) != "earth_wall":
+			continue
+		o["state"] = "intact"
+		var node: Node2D = o.get("node")
+		if node:
+			var body := node.get_node_or_null("Body")
+			if body:
+				body.collision_layer = 4
+				body.set_deferred("collision_layer", 4)
+			_reset_earth_wall_visual(node)
+		var pos: Vector2 = o["pos"]
+		emit_world_event("object_changed", "intact", {"object": str(o["id"]), "pos": [pos.x, pos.y]})
+	_rise_earth_walls()
+	play_cam("push_in")
 
 
 func _rise_earth_walls() -> void:
