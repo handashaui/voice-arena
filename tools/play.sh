@@ -199,24 +199,12 @@ do_check() {
   echo "  voice: active conda env or .venv -> tools/run.py --bus ws"
   echo "  mic lives in the controller, not the Godot window"
 
-  local map
-  for map in \
-    "docs/design/arena/layout-f-bowl.jpg" \
-    "docs/design/concept-art/keyed/pixel-arena.jpg" \
-    "docs/design/concept-art/keyed/pixel-battlefield.png" \
-    "docs/design/concept-art/keyed/pixel-battlefield.jpg"
-  do
-    if [[ -f "${ROOT}/${map}" ]]; then
-      echo "arena map: ${map}"
-      break
-    fi
-  done
-  if ! grep -q "layout-f-bowl.jpg" "${ROOT}/game/world.gd" ||
-     ! grep -q "_load_arena_map" "${ROOT}/game/world.gd"; then
-    echo "FAIL: game/world.gd does not load the F 3/4 bowl map" >&2
+  if [[ ! -f "${ROOT}/game/valley_map.gd" ]] ||
+     ! grep -q "valley_map.gd" "${ROOT}/game/world.gd"; then
+    echo "FAIL: game/world.gd does not build the code-drawn valley map" >&2
     failed=1
   else
-    echo "world.gd: _load_arena_map present (F bowl)"
+    echo "world.gd: valley_map code-drawn floor"
   fi
   if [[ ! -f "${ROOT}/docs/design/boot/hey-kitsu.jpg" ]]; then
     echo "FAIL: missing poster docs/design/boot/hey-kitsu.jpg" >&2

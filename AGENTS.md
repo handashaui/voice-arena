@@ -15,8 +15,12 @@ TTS voices: `contracts/voices.json`.
 TTS uses `persona_default` in `contracts/voices.json`; unknown persona falls back to fox.
 v1 includes both transports: stdio (NDJSON, logs on stderr) and websocket (one JSON text frame per object).
 Do not invent new message types for new skills; add a row to `skills.json` and keep using `verb: "cast"`.
-Arena props ride `state.payload.objects[]` (`kind` in `water|trigger|hidden`), not `entities`.
-The magma-cave room spawns `cover-1`, `cover-2`, `water-1`, `stalactite-1`, `hidden-1` (positions in `docs/params.md`).
+Arena props ride `state.payload.objects[]` (`kind` in `water|trigger|hidden|earth_wall`), not `entities`.
+The live room is a code-drawn dry-dirt valley (`game/valley_map.gd`), not `layout-f-bowl.jpg`.
+Named markers: `pocket` `yard` `nest` `nest_rock` `lowland` `boulder_zone` `rim` (pixels in `docs/params.md`); `state.payload.markers` reports them.
+Pocket spawns four `kind=earth_wall` (`pocket-wall-n/s/e/w`, `intact`).
+Magma-cave `water-1` / `stalactite-1` / `hidden-1` / old covers are gone.
+`c1` spawns in `pocket` (220, 400); `e1` idles at `nest` (980, 360). Headless proof: `python3 tools/test_map.py`.
 World cues the controller must not scrape from chat are `type: "world_event"` (`object_changed`, `creature_sense`, plus `event` tokens such as `boss_charges`, `match_over`).
 The player loop matches `payload.event` against one `plan_when` slot (`runtime/plan.py`) and fires stored tools with no extra LLM turn. Not a wire verb; do not add wait/dodge.
 Player-owned combos are one controller-only `combine` tool (`runtime/combo.py`). Persist `data/combos.json`. `cast` of the new kit id expands to the two source `cast`s. Not a wire verb; do not add fuse/learn/craft.
@@ -28,7 +32,7 @@ A later `speech_start` epoch bump does not drop a waiting slot.
 Object use is one `interact` tool/verb (`target` is an `objects[]` id, optional `intent` string) in `game/world.gd`.
 Do not add drink/smash/look/comfort as verbs.
 岩龟 Boulder is `e1`, rule-driven (charge / fire shield / stun window). Do not drive it with `runtime/trainer.py`.
-Headless boss AI is off unless `--boss-ai` or `VA_BOSS_AI=1`. Proof: `python3 tools/test_cave.py`.
+Headless boss AI is off unless `--boss-ai` or `VA_BOSS_AI=1`. Map proof: `python3 tools/test_map.py`.
 Kitsu fire-fear is one flag on the fox persona (`runtime/fear.py`). `creature_sense` `fear` (or a fire-shield cue / `e1` phase) sets it; player speech 别怕/没事/绕到水边 clears it and steps toward `water-1`. While on, forward `move` into the fire is dropped. Not a comfort verb.
 Kitsu charge-scared is extra speech on a dodge (`runtime/scared.py`), not fire-fear and not a dodge verb. `boss_charges` / e1 charge phase + off-lane `move` (or a `plan_when` dodge that fires) still dodges and TTS 「好怕……」.
 Fireball willing range is 640 px (`runtime/reach.py`, `docs/params.md`). Opening 火球术 from spawn is too far (TTS 「太远了，打不了」, no `cast`); after one `MOVE_BURST_PX` close-in it fires. Not a range verb.
@@ -55,7 +59,7 @@ Launch: `.venv/bin/python tools/run.py --bus ws` or `--bus stdio`.
 `--stack current|fast|dashscope` loads `configs/stacks/` (default `current`).
 Captain play: `tools/play.sh --stack current`, `--stack fast`, or `DASHSCOPE_API_KEY=... tools/play.sh --stack dashscope`.
 `tools/play.sh --check` dry-checks the two-process contract and arena map load.
-Arena floor is locked F 3/4 bowl `docs/design/arena/layout-f-bowl.jpg` (overlay/scale next to it).
+Arena floor is the code-drawn valley in `game/valley_map.gd` (1280x720). Camera stays full-arena until the camera-recipe PR.
 Swap stack: `docs/techstack.md`. Live probe: `.venv/bin/python tools/probe_stack.py --stack fast`.
 Each persona has one female and one male voice under `persona_voices` (声优 character-acting, not photoreal).
 Stdio spawn uses `tools/run_game.sh`, so Godot 4.7.2 need not be on `PATH`.

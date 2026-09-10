@@ -1,8 +1,8 @@
 extends SceneTree
 
-## Headless proof for boot chrome + F-bowl map load (no mic).
+## Headless proof for boot chrome + valley map markers (no mic).
 const BootFlowGD := preload("res://boot_flow.gd")
-const WorldGD := preload("res://world.gd")
+const ValleyMapGD := preload("res://valley_map.gd")
 
 var _done := false
 
@@ -51,14 +51,11 @@ func _run() -> int:
 		if name_lbl.z_index <= 0:
 			fails.append("select name z=%s should sit above portraits" % name_lbl.z_index)
 
-	var world: Node = WorldGD.new()
-	var tex: Texture2D = world._load_arena_map()
-	if tex == null:
-		fails.append("arena map texture is null (ColorRect fallback)")
-	else:
-		var sz := tex.get_size()
-		if sz.x < 1000.0 or sz.y < 600.0:
-			fails.append("arena map size %s is not the F bowl" % sz)
+	var valley: Node = ValleyMapGD.new()
+	root.add_child(valley)
+	for id in ["pocket", "yard", "nest", "nest_rock", "lowland", "boulder_zone", "rim"]:
+		if valley.find_child(id, true, false) == null:
+			fails.append("valley marker %s missing" % id)
 
 	if fails.is_empty():
 		print("PLAY_BUGS_TEST_OK")

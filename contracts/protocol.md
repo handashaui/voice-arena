@@ -344,7 +344,7 @@ Do not put smashable cover, water, drop triggers, or hidden items in `entities`.
 | Field | Type | Always | Meaning |
 | --- | --- | --- | --- |
 | `id` | string | yes | Opaque id. Stable for the object's lifetime. |
-| `kind` | string | yes | `water` \| `trigger` \| `hidden` |
+| `kind` | string | yes | `water` \| `trigger` \| `hidden` \| `earth_wall` |
 | `pos` | `[x,y]` float | yes | Center, pixels, top-left origin |
 | `radius` | float | no | Interaction / hit radius, px. Game spawn uses this. |
 | `state` | string | no | Object-local. Not the creature `state` enum. |
@@ -357,16 +357,18 @@ Do not put smashable cover, water, drop triggers, or hidden items in `entities`.
 | `water` | Puddle / pool. Interact to drink or wet something. |
 | `trigger` | Volume or smashable prop. Interact or overlap can smash / fire it. |
 | `hidden` | Concealed pickup. Stays on the wire when `visible` is false. |
+| `earth_wall` | Dirt wall segment. Tutorial pocket walls and later combat walls share this kind. States `intact` / `gap` / `melted` / `smashed`. |
 
 Object `state` is a short string the game sets.
 Conventional values: `idle`, `intact`, `smashed`, `hidden`, `revealed`, `wet`, `triggered`.
 Unknown `state` strings are ignored, not an `error`.
 
 The controller must treat object ids as opaque strings.
-The magma-cave room is the default v1 play space (`payload.scene` is `cave`): every `state` snapshot lists those props in `objects[]`.
-`verb: "scene"` with `scene: "desktop"` swaps in the desk-pet overlay; the cave props stay on the wire.
-The rows below are the schema plus the spawned ids.
-The game also spawns a second smashable boulder `cover-2` (`kind: "trigger"`), not shown in this sample array.
+The live tutorial room is a code-drawn dry-dirt valley (`payload.scene` is still `cave`): every `state` snapshot lists four pocket `earth_wall` rows in `objects[]`, and may include `payload.markers` (`pocket`, `yard`, `nest`, `nest_rock`, `lowland`, `boulder_zone`, `rim`).
+The magma-cave sample array below is the older v1.1 shape (`cover-1`, `water-1`, `stalactite-1`, `hidden-1`); receivers still accept those kinds.
+`verb: "scene"` with `scene: "desktop"` swaps in the desk-pet overlay; valley props stay on the wire.
+Live spawn ids are the four pocket `earth_wall` rows (`pocket-wall-n/s/e/w`).
+The JSON below is the older magma-cave example, kept so v1.1 receivers still recognize those kinds.
 
 ```json
 "objects": [
@@ -405,8 +407,9 @@ The game also spawns a second smashable boulder `cover-2` (`kind: "trigger"`), n
 ]
 ```
 
-Captain ids: smashable cover (`cover-1`, plus live `cover-2`), one water puddle (`water-1`), one stalactite drop trigger (`stalactite-1`), one hidden item (`hidden-1`).
+Older magma-cave sample ids: smashable cover (`cover-1`, plus `cover-2`), one water puddle (`water-1`), one stalactite drop trigger (`stalactite-1`), one hidden item (`hidden-1`).
 `cover-1` / `cover-2` are `kind: "trigger"` (interact smashes; a Boulder charge that overlaps also smashes and self-stuns).
+Live tutorial spawn ids are `pocket-wall-n`, `pocket-wall-s`, `pocket-wall-e`, `pocket-wall-w` (`kind: "earth_wall"`, `state: "intact"`).
 `stalactite-1` is also `kind: "trigger"`.
 Interact drops it.
 Boulder entering its overhead x-column (not during a charge) also drops it.

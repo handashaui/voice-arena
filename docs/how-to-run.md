@@ -20,7 +20,7 @@ tools/play.sh --stack dashscope
 
 The window is the game server (`ws://127.0.0.1:9080`).
 Microphone, VAD, ASR, LLM, and TTS live in the controller, not in Godot.
-Windowed boot is poster (Hey Kitsu!) then C 环形 select, then the F 3/4 bowl arena.
+Windowed boot is poster (Hey Kitsu!) then C 环形 select, then the code-drawn dry-dirt valley.
 Speak after the line `mic open, listening`.
 「把火球和铁抓合成我的招」 learns a player-owned skill (saved in `data/combos.json`); later 「放我的招」 casts it.
 After a fight ends, Kitsu stores the player's orders plus what happened in `data/memory.json` and recalls a prior line next time (HUD: `Kitsu remembers`).
