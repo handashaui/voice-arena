@@ -24,6 +24,7 @@ Kitsu visual `BODY_PX` 38 (hit radius 18) so she reads as a creature in the cell
 `magma_fall` wells pixel blobs/particles from the feet and melts the near wall as bricks; do not use a ColorRect slab.
 `flame_dash` that touches a wall sets `gap`; a `fireball` dies on an intact wall (pixel spark burst) and does not pass through.
 In-engine kit clips: `tools/record_skill.sh fireball` (Godot Movie Maker → `out/kit-fireball.avi`, gitignored). `--kit-clip` hides HP/MP bars and the name plaque. Do not drop image-model GIFs into `docs/design/tutorial/`.
+Tutorial cameras live in `game/camera_director.gd` (`pocket_tight` / `pull_out` / `push_in` / `full_arena`). The camera does not follow the fox. `state.payload.cam` is the live recipe. Record: `tools/record_skill.sh pull_out` and `push_in`. Headless: `python3 tools/test_cam.py`.
 Headless VFX proof: `python3 tools/test_vfx.py`.
 Magma-cave `water-1` / `stalactite-1` / `hidden-1` / old covers are gone.
 `c1` spawns in `pocket` (220, 400); `e1` idles at `nest` (980, 360). Headless proof: `python3 tools/test_map.py`.
@@ -65,7 +66,7 @@ Launch: `.venv/bin/python tools/run.py --bus ws` or `--bus stdio`.
 `--stack current|fast|dashscope` loads `configs/stacks/` (default `current`).
 Captain play: `tools/play.sh --stack current`, `--stack fast`, or `DASHSCOPE_API_KEY=... tools/play.sh --stack dashscope`.
 `tools/play.sh --check` dry-checks the two-process contract and arena map load.
-Arena floor is the code-drawn valley in `game/valley_map.gd` (1280x720). Camera stays full-arena until the camera-recipe PR.
+Arena floor is the code-drawn valley in `game/valley_map.gd` (1280x720). Camera recipes: `game/camera_director.gd`. Headless: `python3 tools/test_cam.py`.
 Swap stack: `docs/techstack.md`. Live probe: `.venv/bin/python tools/probe_stack.py --stack fast`.
 Each persona has one female and one male voice under `persona_voices` (声优 character-acting, not photoreal).
 Stdio spawn uses `tools/run_game.sh`, so Godot 4.7.2 need not be on `PATH`.

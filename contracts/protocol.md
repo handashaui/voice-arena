@@ -23,7 +23,7 @@ Cave <-> desktop is one wire verb: `scene`. Never a family of `enter` / `leave`.
 
 Envelope `v` stays integer `1`.
 Receivers still reject any other `v`.
-The additive surface on that same integer is documented as **v1.1**: `state.payload.objects[]`, `type: "world_event"`, `interact`, `scene`, `state.payload.scene`, controller-only `combine` / `files`, fox fire-fear, Kitsu charge-scared, fireball willing range, `match_over`, and companion memory.
+The additive surface on that same integer is documented as **v1.1**: `state.payload.objects[]`, `type: "world_event"`, `interact`, `scene`, `state.payload.scene`, `state.payload.cam`, controller-only `combine` / `files`, fox fire-fear, Kitsu charge-scared, fireball willing range, `match_over`, and companion memory.
 Unknown fields stay ignored, so a receiver that does not yet read these still accepts the rest of the envelope.
 Do not bump `v` for this surface.
 
@@ -260,12 +260,14 @@ Game → controller, 20 Hz, full snapshot.
       }
     ],
     "objects": [],
-    "scene": "cave"
+    "scene": "cave",
+    "cam": "pocket_tight"
   }
 }
 ```
 
 `payload.scene` is v1.1 additive (`cave` default, `desktop` after `verb: "scene"`).
+`payload.cam` is v1.1 additive: the live camera recipe (`pocket_tight` \| `pull_out` \| `push_in` \| `full_arena`).
 A v1 receiver that ignores unknown fields still works.
 
 ### Entity object (every entity)
