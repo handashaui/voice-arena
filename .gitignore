@@ -12,3 +12,5 @@ data/combos.json.tmp
 data/memory.json
 data/memory.json.tmp
 docs/voices/.audition/
+/out/
+*.avi

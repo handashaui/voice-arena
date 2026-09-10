@@ -31,6 +31,7 @@ var _base_scale := Vector2.ONE
 var _flip := false
 var _lift := 0.0
 var _ready_ok := false
+var _ember: CPUParticles2D
 
 
 func configure(chroma: ShaderMaterial, native_right: bool, body_px: float) -> void:
@@ -100,9 +101,12 @@ func _ready() -> void:
 	_dust.scale_amount_min = 1.0
 	_dust.scale_amount_max = 2.0
 	_dust.color = Color(0.7, 0.6, 0.45, 0.85)
+	_dust.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_dust.position = Vector2(0.0, SHADOW_Y - 2.0)
 	_dust.z_index = 1
 	add_child(_dust)
+	_ember = PixelVfx.ember_trail(self)
+	_ember.emitting = false
 
 	_ready_ok = true
 	clip = "idle"
@@ -287,6 +291,18 @@ func _update_deform(walking: bool, cstate: String, _spd: float, hopping: bool = 
 		if cstate == "dead":
 			_shadow.modulate.a *= 0.45
 			_shadow.scale *= 1.15
+
+
+func puff() -> void:
+	_puff()
+
+
+func set_fire_trail(on: bool) -> void:
+	if not is_instance_valid(_ember):
+		_ember = PixelVfx.ember_trail(self)
+	_ember.emitting = on
+	if on:
+		_ember.restart()
 
 
 func _puff() -> void:

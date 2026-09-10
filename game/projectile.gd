@@ -42,7 +42,7 @@ func setup(p_world: Node, p_id: String, p_kind: String, p_owner: String, p_team:
 	kind = p_kind
 	owner_id = p_owner
 	team = p_team
-	position = p_pos
+	position = PixelVfx.snap(p_pos)
 	facing = p_dir.normalized() if p_dir.length() > 0.0 else Vector2.RIGHT
 	speed = float(desc.get("speed", 400.0))
 	damage = float(desc.get("damage", 16.0))
@@ -109,6 +109,7 @@ func _physics_process(delta: float) -> void:
 					facing = d.normalized()
 					_vel = facing * speed
 		position += _vel * delta
+		position = PixelVfx.snap(position)
 		if _sprite:
 			_sprite.rotation = facing.angle()
 		if _out_of_arena():
@@ -153,6 +154,8 @@ func _try_hit(body: Node) -> void:
 	_hit_ids[body.eid] = true
 	var kb := facing * knockback
 	body.take_hit(damage, kb)
+	if kind == "flame_bite" and _world and _world.has_method("on_hit_burst"):
+		_world.on_hit_burst(body.position, true)
 	if travel:
 		_hits_left -= 1
 		if _hits_left <= 0:
@@ -165,6 +168,8 @@ func _on_body_entered(body: Node) -> void:
 	if not travel:
 		return
 	if body.is_in_group("wall"):
+		if _world and _world.has_method("on_proj_wall"):
+			_world.on_proj_wall(self, body)
 		_die()
 		return
 	_try_hit(body)

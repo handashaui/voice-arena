@@ -252,6 +252,16 @@ func finish_dash(up_kick: bool) -> void:
 		cstate = "idle"
 
 
+func set_fire_trail(on: bool) -> void:
+	if is_instance_valid(_loco) and _loco.has_method("set_fire_trail"):
+		_loco.set_fire_trail(on)
+
+
+func puff_dust() -> void:
+	if is_instance_valid(_loco) and _loco.has_method("puff"):
+		_loco.puff()
+
+
 func play_grab() -> void:
 	_grab_left = GRAB_SECS
 	_refresh_visuals()
@@ -587,6 +597,8 @@ func _tick_dash(delta: float) -> bool:
 	velocity = facing * float(_dash.get("speed", native_speed))
 	move_and_slide()
 	_apply_impulse(delta)
+	if str(_dash.get("skill", "")) != "flame_dash" and Engine.get_physics_frames() % 3 == 0:
+		puff_dust()
 	var w := get_parent()
 	if w and w.has_method("on_dash_moved"):
 		w.on_dash_moved(self)

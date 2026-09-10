@@ -10,3 +10,5 @@ script = ExtResource("1_world")
 script = ExtResource("2_bus")
 
 [node name="Projectiles" type="Node2D" parent="."]
+
+[node name="Vfx" type="Node2D" parent="."]

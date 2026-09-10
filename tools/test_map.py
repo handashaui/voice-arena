@@ -124,6 +124,12 @@ def live_checks(bus) -> None:
     earth = [o for o in objs.values() if o.get("kind") == "earth_wall"]
     if len(earth) != 4:
         fail("want 4 earth_wall, got %s" % len(earth))
+    nsz = objs["pocket-wall-n"].get("size") or [0, 0]
+    wsz = objs["pocket-wall-w"].get("size") or [0, 0]
+    if float(nsz[0]) < 170.0:
+        fail("north wall width %s does not span the pocket (need 176)" % nsz)
+    if float(wsz[1]) < 160.0:
+        fail("west wall height %s does not span the pocket (need 166)" % wsz)
     ok("four pocket earth_wall intact")
 
     c1 = creature(st, "c1")
