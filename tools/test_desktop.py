@@ -160,9 +160,9 @@ def live_checks(bus) -> None:
     if abs(float(pos[0]) - CAVE_X) > 90.0:
         fail("c1 did not return to cave: %s" % pos)
     creature(st, "e1")
-    objs = {o["id"] for o in (st.get("payload") or {}).get("objects") or []}
-    if "cover-1" not in objs:
-        fail("cave objects missing after return: %s" % objs)
+    objs = {o["id"]: o for o in (st.get("payload") or {}).get("objects") or [] if "id" in o}
+    if "pocket-wall-n" not in objs or objs["pocket-wall-n"].get("kind") != "earth_wall":
+        fail("valley objects missing after return: %s" % list(objs))
     ok("scene=cave restored pos=%s" % pos)
 
 

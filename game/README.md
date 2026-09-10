@@ -44,16 +44,16 @@ The driver completes hello, reads a 20 Hz `state`, sends `move` / `stop` / `char
 
 ## Scene
 
-1280x720 arena, top-left origin, +y down, pixels. Camera is 3/4 (the locked F bowl painting), not a flat top-down ColorRect.
-`c1` fire-fox at (200, 360). `e1` is 岩龟 Boulder (rule-driven boss), not the fox trainer.
-Cave props in `state.payload.objects`: `cover-1`, `cover-2`, `water-1`, `stalactite-1`, `hidden-1`.
-`interact` is the only object verb. Boulder cycle and numbers: `docs/params.md`.
-Headless proof: `python3 tools/test_cave.py` (passes `--boss-ai`). Headless without that flag leaves Boulder idle so `tune_check.py` can still command `e1`.
+1280x720 arena, top-left origin, +y down, pixels. Floor is a code-drawn dry-dirt valley (`game/valley_map.gd`), camera full-arena.
+`c1` Kitsu at pocket (220, 400). `e1` is 岩龟 Boulder at nest (980, 360).
+Valley props in `state.payload.objects`: four `earth_wall` around the pocket (`pocket-wall-n/s/e/w`).
+`interact` is the only object verb. Boulder numbers: `docs/params.md`.
+Headless map proof: `python3 tools/test_map.py`.
+Headless without `--boss-ai` leaves Boulder idle so `tune_check.py` can still command `e1`.
 Feel numbers (move 200 px/s, burst 140 px, fireball 400 px/s, hop cap 120 px): `docs/params.md`.
-Arena floor loads `docs/design/arena/layout-f-bowl.jpg`.
 Windowed boot: poster `docs/design/boot/hey-kitsu.jpg` then C 环形 select; 出战 binds `hello.persona`. Headless skips boot.
 Walk/idle/cast/grab cycles load as `pixel-fox-walk-00.png` / `pixel-fox-grab-00.png` and are trimmed to the opaque silhouette so the clip actually swaps (see `docs/design/locomotion.md`).
-`verb: "scene"` swaps the F-bowl cave for `docs/design/desktop/desk.jpg`. Headless: `python3 tools/test_desktop.py`.
+`verb: "scene"` swaps the valley for `docs/design/desktop/desk.jpg`. Headless: `python3 tools/test_desktop.py`.
 Locomotion presentation is `locomotion.gd` (shadow, gait bob, clip swap). Headless: `tools/test_locomotion.sh`.
 `--loco-demo` walks both creatures for a few seconds then quits (captain-facing recording).
 Creature placeholders come from the keyed dir (magenta fringe keyed in `chroma_key.gdshader`).

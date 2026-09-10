@@ -26,6 +26,7 @@ const BOSS_CMD_HOLD_S := 60.0
 const _CreatureGD := preload("res://creature.gd")
 const _ProjectileGD := preload("res://projectile.gd")
 const _BootFlowGD := preload("res://boot_flow.gd")
+const _ValleyMapGD := preload("res://valley_map.gd")
 const PROJ_DEFAULTS := {
 	"speed": 400.0,
 	"damage": 16.0,
@@ -78,7 +79,7 @@ var _desktop_map: Node
 var _desk_files_root: Node2D
 var _desk_files := {}
 var _tex_file: Texture2D
-var _cave_pos := Vector2(200.0, 360.0)
+var _cave_pos := Vector2(220.0, 400.0)
 var _have_cave_pos := false
 
 
@@ -94,7 +95,7 @@ func _ready() -> void:
 	_build_desktop()
 	_parse_boss_ai()
 	_spawn_creatures()
-	_spawn_cave_objects()
+	_spawn_valley_objects()
 	_parse_loco_demo()
 	bus = $Bus
 	bus.start(self)
@@ -127,50 +128,17 @@ func _lock_arena_viewport() -> void:
 
 
 func _build_arena() -> void:
-	var tex := _load_arena_map()
-	if tex != null:
-		var spr := Sprite2D.new()
-		spr.name = "ArenaMap"
-		spr.texture = tex
-		spr.centered = false
-		spr.position = Vector2.ZERO
-		spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		var sz := tex.get_size()
-		# F bowl is already a 1280x720 3/4 painting. Do not squash a different
-		# aspect onto a flat top-down board.
-		if sz.x > 0.0 and sz.y > 0.0:
-			if abs(sz.x - ARENA_W) < 2.0 and abs(sz.y - ARENA_H) < 2.0:
-				spr.scale = Vector2.ONE
-			else:
-				spr.scale = Vector2(ARENA_W / sz.x, ARENA_H / sz.y)
-		# Behind creatures (z = pos.y) but not under the viewport clear color.
-		spr.z_index = -1
-		spr.z_as_relative = false
-		add_child(spr)
-		_arena_map = spr
-	else:
-		printerr("va-bus: no arena map texture, using ColorRect floor")
-		var bg := ColorRect.new()
-		bg.name = "ArenaFallbackBg"
-		bg.color = Color(0.07, 0.09, 0.14, 1)
-		bg.size = Vector2(ARENA_W, ARENA_H)
-		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		bg.z_index = -1
-		add_child(bg)
-		_arena_map = bg
-		var floor := ColorRect.new()
-		floor.name = "ArenaFallbackFloor"
-		floor.color = Color(0.11, 0.14, 0.20, 1)
-		floor.position = Vector2(16, 16)
-		floor.size = Vector2(ARENA_W - 32.0, ARENA_H - 32.0)
-		floor.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		floor.z_index = 0
-		add_child(floor)
+	var map = _ValleyMapGD.new()
+	map.name = "ValleyMap"
+	map.z_index = -1
+	map.z_as_relative = false
+	add_child(map)
+	_arena_map = map
+	printerr("va-bus: valley map 1280x720 code-drawn")
 	var cam := Camera2D.new()
 	cam.name = "ArenaCam"
 	cam.enabled = true
-	# Top-left lock: a centered camera at (640,360) crops the F-bowl edges
-	# whenever the live viewport is not 1280x720.
+	# Full-arena lock (camera recipes are a later PR).
 	cam.anchor_mode = Camera2D.ANCHOR_MODE_FIXED_TOP_LEFT
 	cam.position = Vector2.ZERO
 	cam.zoom = Vector2.ONE
@@ -187,9 +155,8 @@ func _build_arena() -> void:
 		{"id": "wall-w", "pos": Vector2(8, 360), "size": Vector2(16, 720), "facing": Vector2(1, 0)},
 		{"id": "wall-e", "pos": Vector2(1272, 360), "size": Vector2(16, 720), "facing": Vector2(-1, 0)},
 	]
-	var draw_wall_vis := tex == null
 	for w in walls:
-		_make_wall(w, draw_wall_vis)
+		_make_wall(w, false)
 
 
 func _make_wall(w: Dictionary, draw_vis: bool = true) -> void:
@@ -267,35 +234,6 @@ func _repo_art_dir() -> String:
 
 func _design_dir() -> String:
 	return _repo_root().path_join("docs/design")
-
-
-func _load_arena_map() -> Texture2D:
-	# Locked v1 floor is F 3/4 bowl (water / empty stands / curved south).
-	var names := [
-		_design_dir().path_join("arena/layout-f-bowl.jpg"),
-		_repo_art_dir().path_join("pixel-arena.jpg"),
-		_repo_art_dir().path_join("pixel-battlefield.png"),
-		_repo_art_dir().path_join("pixel-battlefield.jpg"),
-		_repo_art_dir().path_join("pixel-battlefield-small.jpg"),
-	]
-	for path in names:
-		if not FileAccess.file_exists(path):
-			continue
-		var img := Image.new()
-		if img.load(path) != OK:
-			printerr("va-bus: failed to load arena map %s" % path)
-			continue
-		var vp := Vector2.ZERO
-		var vport := get_viewport()
-		if vport:
-			vp = vport.get_visible_rect().size
-		var win := DisplayServer.window_get_size()
-		printerr(
-			"va-bus: arena map %s %dx%d viewport=%.0fx%.0f window=%dx%d"
-			% [path, img.get_width(), img.get_height(), vp.x, vp.y, win.x, win.y]
-		)
-		return ImageTexture.create_from_image(img)
-	return null
 
 
 func _want_boot() -> bool:
@@ -468,14 +406,17 @@ func _blob(color: Color, size: int) -> Texture2D:
 
 
 func _spawn_creatures() -> void:
+	var pocket: Vector2 = _ValleyMapGD.MARKERS["pocket"]
+	var nest: Vector2 = _ValleyMapGD.MARKERS["nest"]
+	_cave_pos = pocket
 	var c1 := _CreatureGD.new()
-	c1.setup("c1", 0, Vector2(200, 360), Vector2.RIGHT, _tex_hero, true, Vector2(ARENA_W, ARENA_H), _chroma)
+	c1.setup("c1", 0, pocket, Vector2.RIGHT, _tex_hero, true, Vector2(ARENA_W, ARENA_H), _chroma)
 	add_child(c1)
 	creatures["c1"] = c1
 	if personas.has(DEFAULT_PERSONA):
 		c1.apply_persona(personas[DEFAULT_PERSONA], true)
 	var e1 := _CreatureGD.new()
-	e1.setup(BOSS_ID, 1, Vector2(980, 360), Vector2.LEFT, _tex_boss, false, Vector2(ARENA_W, ARENA_H), _chroma, BOSS_RADIUS)
+	e1.setup(BOSS_ID, 1, nest, Vector2.LEFT, _tex_boss, false, Vector2(ARENA_W, ARENA_H), _chroma, BOSS_RADIUS)
 	add_child(e1)
 	creatures[BOSS_ID] = e1
 	_setup_boulder(e1)
@@ -1009,13 +950,16 @@ func export_state() -> Dictionary:
 			"state": "idle",
 			"size": [w["size"].x, w["size"].y],
 		})
-	return {
+	var payload := {
 		"dt": _last_dt,
 		"arena": ARENA.duplicate(),
 		"scene": scene_id,
 		"entities": entities,
 		"objects": _export_objects(),
 	}
+	if _arena_map and _arena_map.has_method("export_markers"):
+		payload["markers"] = _arena_map.export_markers()
+	return payload
 
 
 func _verb_interact(c, p: Dictionary, epoch: int) -> Dictionary:
@@ -1224,14 +1168,18 @@ func _export_objects() -> Array:
 			continue
 		var o: Dictionary = objects[oid]
 		var pos: Vector2 = o["pos"]
-		out.append({
+		var row := {
 			"id": oid,
 			"kind": str(o.get("kind", "trigger")),
 			"pos": [pos.x, pos.y],
 			"radius": float(o.get("radius", 16.0)),
 			"state": str(o.get("state", "idle")),
 			"visible": bool(o.get("visible", true)),
-		})
+		}
+		if o.has("size"):
+			var sz: Vector2 = o["size"]
+			row["size"] = [sz.x, sz.y]
+		out.append(row)
 	return out
 
 
@@ -1342,21 +1290,21 @@ func _boulder_tex() -> Texture2D:
 	return ImageTexture.create_from_image(img)
 
 
-func _spawn_cave_objects() -> void:
-	# cover-1 sits on the c1/e1 spawn lane so the opening charge smashes it.
-	# hidden-1 shares that rock until look reveals it.
-	# stalactite-1 hangs at the protocol ceiling point; the drop column is its x.
-	# water-1 is the south-west puddle on the F-bowl water.
-	var specs := [
-		{"id": "cover-1", "kind": "trigger", "role": "cover", "pos": Vector2(520, 360), "radius": 32.0, "state": "intact", "visible": true},
-		{"id": "cover-2", "kind": "trigger", "role": "cover", "pos": Vector2(700, 500), "radius": 32.0, "state": "intact", "visible": true},
-		{"id": "water-1", "kind": "water", "role": "water", "pos": Vector2(360, 540), "radius": 48.0, "state": "idle", "visible": true},
-		{"id": "stalactite-1", "kind": "trigger", "role": "stalactite", "pos": Vector2(880, 96), "radius": 40.0, "state": "idle", "visible": true},
-		{"id": "hidden-1", "kind": "hidden", "role": "fruit", "pos": Vector2(520, 360), "radius": 12.0, "state": "hidden", "visible": false},
-	]
+func _spawn_valley_objects() -> void:
+	# Pocket earth walls. Combat walls later reuse kind=earth_wall.
 	_object_order = []
-	for spec in specs:
-		var o: Dictionary = spec.duplicate()
+	for spec in _ValleyMapGD.POCKET_WALLS:
+		var sz: Vector2 = spec["size"]
+		var o := {
+			"id": spec["id"],
+			"kind": "earth_wall",
+			"role": "earth_wall",
+			"pos": spec["pos"],
+			"size": sz,
+			"radius": maxf(sz.x, sz.y) * 0.5,
+			"state": "intact",
+			"visible": true,
+		}
 		o["node"] = _make_object_node(o)
 		objects[str(o["id"])] = o
 		_object_order.append(str(o["id"]))
@@ -1370,7 +1318,15 @@ func _make_object_node(o: Dictionary) -> Node2D:
 	var kind := str(o.get("kind", ""))
 	var role := str(o.get("role", ""))
 	var r: float = float(o.get("radius", 16.0))
-	if kind == "water":
+	if kind == "earth_wall":
+		var sz: Vector2 = o.get("size", Vector2(r * 2.0, 18.0))
+		var vis := ColorRect.new()
+		vis.color = Color(0.45, 0.32, 0.20, 1)
+		vis.size = sz
+		vis.position = -sz * 0.5
+		vis.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		n.add_child(vis)
+	elif kind == "water":
 		n.add_child(_oval_sprite(r * 2.2, r * 1.25, Color(0.22, 0.45, 0.72, 0.72)))
 	elif role == "cover":
 		n.add_child(_oval_sprite(r * 2.0, r * 1.55, Color(0.45, 0.40, 0.36, 0.95)))

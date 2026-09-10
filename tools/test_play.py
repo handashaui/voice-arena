@@ -25,8 +25,8 @@ def check(cond, msg):
 
 
 def test_map_files():
-    bowl = ROOT / "docs" / "design" / "arena" / "layout-f-bowl.jpg"
-    check(bowl.is_file() and bowl.stat().st_size > 1000, f"missing locked F bowl {bowl}")
+    valley = ROOT / "game" / "valley_map.gd"
+    check(valley.is_file() and valley.stat().st_size > 100, f"missing valley map {valley}")
     poster = ROOT / "docs" / "design" / "boot" / "hey-kitsu.jpg"
     check(poster.is_file() and poster.stat().st_size > 1000, f"missing poster {poster}")
     for name in ("fox-idle.png", "owl-idle.png", "weasel-idle.png"):
@@ -43,20 +43,17 @@ def test_map_files():
 def test_world_loads_map():
     src = WORLD.read_text(encoding="utf-8")
     check("func _build_arena" in src, "_build_arena missing")
-    check("func _load_arena_map" in src, "_load_arena_map missing")
-    check("layout-f-bowl.jpg" in src, "layout-f-bowl.jpg not in world.gd")
+    check("valley_map.gd" in src, "valley_map.gd not in world.gd")
+    check("layout-f-bowl.jpg" not in src, "world.gd still loads layout-f-bowl.jpg")
     check("func _verb_scene" in src, "_verb_scene missing")
     check("desktop/desk.jpg" in src, "desktop map not in world.gd")
     check("boot_flow.gd" in src or "BootFlow" in src, "boot flow missing")
-    check('spr.name = "ArenaMap"' in src or 'name = "ArenaMap"' in src, "ArenaMap node missing")
-    check("ImageTexture.create_from_image" in src, "ImageTexture path missing")
-    check("Camera2D" in src, "3/4 camera missing")
-    check("ANCHOR_MODE_FIXED_TOP_LEFT" in src, "camera must not center-crop the F bowl")
+    check('name = "ValleyMap"' in src or "ValleyMap" in src, "ValleyMap node missing")
+    check("Camera2D" in src, "camera missing")
+    check("ANCHOR_MODE_FIXED_TOP_LEFT" in src, "camera must stay full-arena top-left")
     check("_lock_arena_viewport" in src, "viewport lock missing")
     check("queue_free" in src, "boot overlay must free on 出战")
-    load_fn = src.split("func _load_arena_map", 1)[1].split("func ", 1)[0]
-    check("ColorRect" not in load_fn, "arena map loader should not be ColorRect")
-    check("layout-f-bowl.jpg" in load_fn, load_fn)
+    check("earth_wall" in src, "pocket earth_wall spawn missing")
     check((ROOT / "game" / "boot_flow.gd").is_file(), "game/boot_flow.gd missing")
     boot = (ROOT / "game" / "boot_flow.gd").read_text(encoding="utf-8")
     check("Hey Kitsu" in boot or "hey-kitsu" in boot, "poster lock missing")
@@ -99,7 +96,7 @@ def test_play_check():
     check("two-process contract" in out, out)
     check("tools/run_game.sh" in out, out)
     check("tools/run.py --bus ws" in out, out)
-    check("_load_arena_map" in out, out)
+    check("valley_map" in out, out)
     check(proc.returncode == 0, f"play.sh --check failed:\n{out}")
     print("ok play.sh --check")
 
@@ -161,17 +158,17 @@ def test_headless_arena_map():
             if not chunk:
                 continue
             err_acc += chunk.decode("utf-8", "replace")
-            if "va-bus: arena map " in err_acc:
+            if "va-bus: valley map " in err_acc:
                 break
         check(
-            "va-bus: arena map " in err_acc,
-            "headless boot did not load arena map texture:\n" + err_acc[-2000:],
+            "va-bus: valley map " in err_acc,
+            "headless boot did not build valley map:\n" + err_acc[-2000:],
         )
         check(
-            "layout-f-bowl.jpg" in err_acc or "pixel-arena.jpg" in err_acc or "pixel-battlefield" in err_acc,
-            "arena map path missing from log:\n" + err_acc[-2000:],
+            "layout-f-bowl.jpg" not in err_acc,
+            "headless boot still loaded F-bowl JPEG:\n" + err_acc[-2000:],
         )
-        print("ok headless arena map")
+        print("ok headless valley map")
     finally:
         if proc.poll() is None:
             proc.terminate()
@@ -207,11 +204,11 @@ def test_boot_chrome_godot():
     out = (proc.stdout or "") + (proc.stderr or "")
     check("PLAY_BUGS_TEST_OK" in out, "boot/arena chrome test failed:\n" + out[-3000:])
     check("PLAY_BUGS_TEST_FAIL" not in out, out[-2000:])
-    print("ok boot chrome + F-bowl via Godot")
+    print("ok boot chrome + valley map via Godot")
 
 
 def test_windowed_arena_map():
-    """Player path: windowed Godot, not --headless. Floor log must be the F bowl."""
+    """Player path: windowed Godot, not --headless. Floor log must be the valley map."""
     godot = find_godot()
     if not godot:
         print("skip windowed arena map (no godot)")
@@ -241,12 +238,12 @@ def test_windowed_arena_map():
             if not chunk:
                 continue
             err_acc += chunk.decode("utf-8", "replace")
-            if "va-bus: arena map " in err_acc and "layout-f-bowl.jpg" in err_acc:
+            if "va-bus: valley map " in err_acc:
                 saw_map = True
                 break
-        check(saw_map, "windowed boot did not load F-bowl texture:\n" + err_acc[-2000:])
-        check("no arena map texture, using ColorRect floor" not in err_acc, err_acc[-1500:])
-        print("ok windowed arena F-bowl texture")
+        check(saw_map, "windowed boot did not build valley map:\n" + err_acc[-2000:])
+        check("layout-f-bowl.jpg" not in err_acc, err_acc[-1500:])
+        print("ok windowed valley map")
     finally:
         if proc.poll() is None:
             proc.terminate()

@@ -30,8 +30,8 @@ Headless evidence: `python3 tools/tune_check.py`.
 | +y | down | Protocol. Upward hop is **negative** y. |
 | unit | pixel | 1 world unit = 1 px at camera zoom 1. |
 | wall thickness | 16 px | North/south/east/west `StaticBody2D` boxes. |
-| spawn `c1` | (200, 360) | Left mid. Default fire-fox. |
-| spawn `e1` | (980, 360) | Right mid. Gap between centers = 780 px. |
+| spawn `c1` | (220, 400) | Pocket. Default fire-fox / Kitsu. |
+| spawn `e1` | (980, 360) | Nest. Gap between centers ≈ 760 px. |
 
 Creatures are clamped inside the walls with margin `body_radius + 16`.
 Walk can use the full floor; a hop must not.
@@ -175,20 +175,38 @@ Measured (headless, this PR):
 - fireball `speed=400.0`, `min_charge=0.0`, reached x=909 with `ttl_left=1.08` s
 - similar-power clash: both fireballs fizzled on overlap
 
-## Magma cave / 岩龟 Boulder
+## Valley map / 岩龟 Boulder
 
-The locked 1280x720 F-bowl is one room. Props ride `state.payload.objects[]`, not `entities`.
-Boulder is `e1`, rule-driven in `game/world.gd`. Do not drive it with `runtime/trainer.py`.
-Windowed play starts the cycle after the opening `growl`. Headless keeps the boss idle unless `--boss-ai` or `VA_BOSS_AI=1` (so `tools/tune_check.py` can still park and cast as `e1`).
+The live 1280x720 room is a **code-drawn** dry-dirt valley (`game/valley_map.gd`).
+No JPEG floor.
+Named markers are Node2D children; `state.payload.markers` reports `[x,y]`.
+Props ride `state.payload.objects[]`, not `entities`.
+Boulder is `e1`, still rule-driven in `game/world.gd`. Do not drive it with `runtime/trainer.py`.
+Headless keeps the boss idle unless `--boss-ai` or `VA_BOSS_AI=1` (so `tools/tune_check.py` can still park and cast as `e1`).
 A controller `action` that names `actor: e1` holds the AI for 60 s.
 
-| Id | kind | Live pos | radius | Role |
+| Marker | pos | Role |
+| --- | --- | --- |
+| `pocket` | (220, 400) | Dead-end. `c1` spawn. Four `earth_wall`. |
+| `yard` | (520, 400) | Yard, center-left of the valley. |
+| `nest` | (980, 360) | Nest heart. `e1` spawn. |
+| `nest_rock` | (1060, 430) | Nest rock (visual + marker; charge-stun comes later). |
+| `lowland` | (480, 600) | Low ground, further down than pocket, no overlap. |
+| `boulder_zone` | (760, 220) | Falling-stone mark. |
+| `rim` | (640, 48) | Valley rim. |
+
+| Id | kind | Live pos | size | Role |
 | --- | --- | --- | --- | --- |
-| `cover-1` | `trigger` | (520, 360) | 32 | Smashable boulder on the c1/e1 spawn lane. Opening charge hits it. |
-| `cover-2` | `trigger` | (700, 500) | 32 | Second smashable boulder, south of the lane. |
-| `water-1` | `water` | (360, 540) | 48 | Puddle. Interact drink/wet. Standing in it turns the fire shield off. |
-| `stalactite-1` | `trigger` | (880, 96) | 40 | Overhead drop. Interact always drops. Overlap drop is the x-column (`|dx| <= radius`) except during a charge, so the opening dash can pass under without auto-falling. |
-| `hidden-1` | `hidden` | (520, 360) | 12 | Hidden fruit. `visible: false` until `interact` `look`. |
+| `pocket-wall-n` | `earth_wall` | (220, 326) | 156×18 | North pocket wall, `intact`. |
+| `pocket-wall-s` | `earth_wall` | (220, 474) | 156×18 | South pocket wall, `intact`. |
+| `pocket-wall-w` | `earth_wall` | (141, 400) | 18×148 | West pocket wall, `intact`. |
+| `pocket-wall-e` | `earth_wall` | (299, 400) | 18×148 | East pocket wall, `intact`. |
+
+Wall thickness is 18 px.
+States later: `intact` / `gap` / `melted` / `smashed`.
+Same object class as future combat walls.
+Magma-cave `water-1` / `stalactite-1` / `hidden-1` / old covers are gone.
+Headless proof: `python3 tools/test_map.py`.
 
 | Field | Value | Why |
 | --- | --- | --- |
@@ -204,7 +222,7 @@ A controller `action` that names `actor: e1` holds the AI for 60 s.
 
 Cycle: growl → charge → (cover smash may stun 3 s) → fire shield → stun window → charge …
 `world_event` tokens: `growl`, `boss_charges`, `boss_stunned`, `boss_under_stalactite`, plus `object_changed` `smashed` / `wet` / `revealed` / `triggered`.
-`interact` is the only object verb. Headless proof: `python3 tools/test_cave.py`.
+`interact` is the only object verb. Headless map proof: `python3 tools/test_map.py`.
 
 ## Kitsu talkback (controller)
 
@@ -224,13 +242,13 @@ Fox / Kitsu only.
 ### Fireball willing range
 
 Fireball physics travel is `speed * lifetime` = 400 × 2.8 = **1120 px**.
-Cave spawn gap is **780 px** (`c1` 200, `e1` 980), so a raw max-travel check never triggers at spawn.
+Valley spawn gap is ~**760 px** (`c1` pocket 220, `e1` nest 980), so a raw max-travel check never triggers at spawn.
 The demo uses a shorter willing range so opening 火球术 is too far, and after one or two close-in bursts it fires.
 
 | Field | Value | Why |
 | --- | --- | --- |
-| `FIREBALL_WILLING_RANGE_PX` | **640 px** | Spawn gap 780 is too far. One `MOVE_BURST_PX` 140 leaves 640, which is in range. Two bursts leave 500, still in range. Standing next to Boulder (~60 px) never refuses. |
-| spawn gap | 780 px | `e1.x - c1.x` at default cave spawn. |
+| `FIREBALL_WILLING_RANGE_PX` | **640 px** | Spawn gap ~760 is too far. One `MOVE_BURST_PX` 140 leaves ~620, which is in range. Two bursts leave ~480, still in range. Standing next to Boulder (~60 px) never refuses. |
+| spawn gap | ~760 px | `e1` nest (980, 360) vs `c1` pocket (220, 400). |
 | fireball physics travel | 1120 px | Catalog `speed * lifetime`. Longer than the spawn gap; do not use this for the demo beat. |
 | other skills | physics | Spark 720, tornado 700, melee `range` (iron_claw 72). Refuse only when that number cannot reach. |
 
@@ -253,7 +271,7 @@ Do not add a `range` verb.
 | Charge gate | `contracts/skills.json` `min_charge` → `game/world.gd` `_verb_cast` |
 | Projectile clash | `game/world.gd` `CLASH_RATIO` / `_tick_clashes`, `game/projectile.gd` |
 | Wire examples | `contracts/protocol.md` (must match this file) |
-| Magma-cave objects / Boulder | `game/world.gd` (`_spawn_cave_objects`, `_tick_boss`, `_verb_interact`). Headless: `python3 tools/test_cave.py`. |
+| Valley map / pocket walls / Boulder | `game/valley_map.gd`, `game/world.gd` (`_spawn_valley_objects`, `_tick_boss`). Headless: `python3 tools/test_map.py`. |
 | Kitsu charge-scared | `runtime/scared.py`. Extra `speech` on dodge `move` while `boss_charges`. |
 | Fireball willing range | `runtime/reach.py` `FIREBALL_WILLING_RANGE_PX` 640. Spawn 火球术 is too far; after one 140 px burst it fires. |
 | Desktop companion / file grab | `runtime/files.py` (sandbox `data/desktop`); `game/world.gd` `_verb_scene`. Headless: `python3 tools/test_desktop.py`. |
