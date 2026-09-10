@@ -197,16 +197,21 @@ A controller `action` that names `actor: e1` holds the AI for 60 s.
 
 | Id | kind | Live pos | size | Role |
 | --- | --- | --- | --- | --- |
-| `pocket-wall-n` | `earth_wall` | (220, 326) | 156×18 | North pocket wall, `intact`. |
-| `pocket-wall-s` | `earth_wall` | (220, 474) | 156×18 | South pocket wall, `intact`. |
-| `pocket-wall-w` | `earth_wall` | (141, 400) | 18×148 | West pocket wall, `intact`. |
-| `pocket-wall-e` | `earth_wall` | (299, 400) | 18×148 | East pocket wall, `intact`. |
+| `pocket-wall-n` | `earth_wall` | (220, 326) | 176×18 | North pocket wall, `intact`. Spans full outer width. |
+| `pocket-wall-s` | `earth_wall` | (220, 474) | 176×18 | South pocket wall, `intact`. Spans full outer width. |
+| `pocket-wall-w` | `earth_wall` | (141, 400) | 18×166 | West pocket wall, `intact`. Spans full outer height. |
+| `pocket-wall-e` | `earth_wall` | (299, 400) | 18×166 | East pocket wall, `intact`. Spans full outer height. |
 
 Wall thickness is 18 px.
-States later: `intact` / `gap` / `melted` / `smashed`.
+N/S span the outer box and W/E span the outer box, so every corner is an 18×18 overlap.
+No walk-out gap. Collision is on from t=0; the rise tween is visual only.
+States: `intact` / `gap` / `melted` / `smashed`.
+`flame_dash` that touches a wall sets `gap`. `magma_fall` sets the near wall `melted`.
+A `fireball` dies on an intact wall (spark burst) and does not pass through.
 Same object class as future combat walls.
 Magma-cave `water-1` / `stalactite-1` / `hidden-1` / old covers are gone.
-Headless proof: `python3 tools/test_map.py`.
+Headless proof: `python3 tools/test_map.py` and `python3 tools/test_vfx.py`.
+In-engine skill clips (Godot Movie Maker, gitignored): `tools/record_skill.sh fireball`.
 
 | Field | Value | Why |
 | --- | --- | --- |
@@ -272,6 +277,7 @@ Do not add a `range` verb.
 | Projectile clash | `game/world.gd` `CLASH_RATIO` / `_tick_clashes`, `game/projectile.gd` |
 | Wire examples | `contracts/protocol.md` (must match this file) |
 | Valley map / pocket walls / Boulder | `game/valley_map.gd`, `game/world.gd` (`_spawn_valley_objects`, `_tick_boss`). Headless: `python3 tools/test_map.py`. |
+| Pixel VFX / kit clips | `game/vfx.gd`. Burst / dash trail / magma / line / ward. Record: `tools/record_skill.sh fireball`. Headless: `python3 tools/test_vfx.py`. |
 | Kitsu charge-scared | `runtime/scared.py`. Extra `speech` on dodge `move` while `boss_charges`. |
 | Fireball willing range | `runtime/reach.py` `FIREBALL_WILLING_RANGE_PX` 640. Spawn 火球术 is too far; after one 140 px burst it fires. |
 | Desktop companion / file grab | `runtime/files.py` (sandbox `data/desktop`); `game/world.gd` `_verb_scene`. Headless: `python3 tools/test_desktop.py`. |

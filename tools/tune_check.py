@@ -192,6 +192,51 @@ def live_checks(bus) -> None:
     ok("c1 start pos=%s" % c0["pos"])
     ok("state objects=%s (empty is fine)" % objects)
 
+    # Pocket is a closed earth_wall box. Melt the east face so feel tests have a lane.
+    act(
+        bus,
+        seq,
+        "cast",
+        1,
+        {"skill": "magma_fall", "aim": {"x": 299.0, "y": 400.0}},
+    )
+    melted = False
+    t_melt = time.time() + 2.4
+    while time.time() < t_melt:
+        st = wait_state(bus, 0.6)
+        objs = {o["id"]: o for o in (st.get("payload") or {}).get("objects") or [] if "id" in o}
+        if (objs.get("pocket-wall-e") or {}).get("state") == "melted":
+            melted = True
+            break
+    if not melted:
+        fail("magma_fall did not melt pocket-wall-e (feel tests need a lane)")
+    ok("pocket-wall-e melted, open lane")
+    act(bus, seq, "move", 1, {"x": 520.0, "y": 400.0})
+    yard = None
+    t_yard = time.time() + 5.0
+    while time.time() < t_yard:
+        st = wait_state(bus, 1.0)
+        pos = creature(st)["pos"]
+        if abs(float(pos[0]) - 520.0) <= 16.0 and abs(float(pos[1]) - 400.0) <= 16.0:
+            yard = st
+            break
+    if yard is None:
+        fail("did not reach yard (520,400) after melt")
+    act(bus, seq, "stop", 1, {})
+    ok("c1 in yard %s" % creature(yard)["pos"])
+    act(bus, seq, "move", 1, {"actor": "e1", "x": 980.0, "y": 120.0})
+    parked = None
+    deadline = time.time() + 6.0
+    while time.time() < deadline:
+        st = wait_state(bus, 1.0)
+        pos = creature(st, "e1")["pos"]
+        if abs(float(pos[1]) - 120.0) <= 14.0:
+            parked = st
+            break
+    if parked is None:
+        fail("e1 did not park off the fireball lane")
+    act(bus, seq, "stop", 1, {"actor": "e1"})
+
     uncharged = act(
         bus,
         seq,
@@ -221,7 +266,7 @@ def live_checks(bus) -> None:
     drain_states(bus, 3.6)
 
     # dx,dy is a short burst; measure default speed on a point-move.
-    act(bus, seq, "move", 2, {"x": 900.0, "y": 360.0})
+    act(bus, seq, "move", 2, {"x": 900.0, "y": 400.0})
     samples = drain_states(bus, 0.45)
     if len(samples) < 4:
         fail("too few state samples: %s" % len(samples))
@@ -237,31 +282,20 @@ def live_checks(bus) -> None:
     ok("default move vel=%.1f px/s  stage-cross=%.1fs" % (vx, cross_s))
 
     act(bus, seq, "stop", 2, {})
-    act(bus, seq, "move", 3, {"x": 200.0, "y": 360.0})
+    act(bus, seq, "move", 3, {"x": 520.0, "y": 400.0})
     arrived = None
     deadline = time.time() + 6.0
     while time.time() < deadline:
         st = wait_state(bus, 1.0)
         pos = creature(st)["pos"]
-        if abs(float(pos[0]) - 200.0) <= 12.0 and abs(float(pos[1]) - 360.0) <= 12.0:
+        if abs(float(pos[0]) - 520.0) <= 12.0 and abs(float(pos[1]) - 400.0) <= 12.0:
             arrived = st
             break
     if arrived is None:
-        fail("did not return to (200,360)")
+        fail("did not return to yard (520,400)")
     act(bus, seq, "stop", 3, {})
-    act(bus, seq, "move", 3, {"actor": "e1", "x": 980.0, "y": 120.0})
-    parked = None
-    deadline = time.time() + 6.0
-    while time.time() < deadline:
-        st = wait_state(bus, 1.0)
-        pos = creature(st, "e1")["pos"]
-        if abs(float(pos[1]) - 120.0) <= 14.0:
-            parked = st
-            break
-    if parked is None:
-        fail("e1 did not park off the fireball lane")
-    act(bus, seq, "stop", 3, {"actor": "e1"})
 
+    home_x = float(creature(wait_state(bus))["pos"][0])
     act(bus, seq, "move", 4, {"dx": -1.0, "dy": 0.0})
     left_samples = drain_states(bus, 1.2)
     if not left_samples:
@@ -270,22 +304,22 @@ def live_checks(bus) -> None:
     lx = float(left["pos"][0])
     if lx <= 1.0:
         fail("single left clamped to x=0 (teleport)")
-    if lx > 200.0:
-        fail("left burst moved right x=%s" % lx)
+    if lx > home_x + 1.0:
+        fail("left burst moved right x=%s from %s" % (lx, home_x))
     if lx < 40.0:
         fail("left burst hit the west wall x=%s" % lx)
-    if 200.0 - lx > 220.0:
-        fail("left burst covered %.1f px (should be ~140)" % (200.0 - lx))
+    if home_x - lx > 220.0:
+        fail("left burst covered %.1f px (should be ~140)" % (home_x - lx))
     ok("left burst x=%.1f (not clamped to 0)" % lx)
 
     act(bus, seq, "stop", 4, {})
-    act(bus, seq, "move", 5, {"x": 200.0, "y": 360.0})
+    act(bus, seq, "move", 5, {"x": 520.0, "y": 400.0})
     mid = None
     deadline = time.time() + 4.0
     while time.time() < deadline:
         st = wait_state(bus, 1.0)
         pos = creature(st)["pos"]
-        if abs(float(pos[0]) - 200.0) <= 12.0 and abs(float(pos[1]) - 360.0) <= 12.0:
+        if abs(float(pos[0]) - 520.0) <= 12.0 and abs(float(pos[1]) - 400.0) <= 12.0:
             mid = st
             break
     if mid is None:
@@ -313,12 +347,12 @@ def live_checks(bus) -> None:
         pos = creature(st)["pos"]
         if abs(float(pos[1]) - spawn_y) <= 16.0:
             break
-    act(bus, seq, "move", 7, {"x": 200.0, "y": 360.0})
+    act(bus, seq, "move", 7, {"x": 520.0, "y": 400.0})
     deadline = time.time() + 4.0
     while time.time() < deadline:
         st = wait_state(bus, 1.0)
         pos = creature(st)["pos"]
-        if abs(float(pos[0]) - 200.0) <= 12.0 and abs(float(pos[1]) - 360.0) <= 12.0:
+        if abs(float(pos[0]) - 520.0) <= 12.0 and abs(float(pos[1]) - 400.0) <= 12.0:
             break
     act(bus, seq, "stop", 7, {})
 
@@ -327,7 +361,7 @@ def live_checks(bus) -> None:
         seq,
         "cast",
         8,
-        {"skill": "spark", "origin": [200.0, 360.0], "aim": {"dx": 1.0, "dy": 0.0}},
+        {"skill": "spark", "origin": [520.0, 400.0], "aim": {"dx": 1.0, "dy": 0.0}},
     )
     if not spark_ack["payload"].get("ok"):
         fail("fox spark cast failed: %s" % spark_ack["payload"])
@@ -352,11 +386,11 @@ def live_checks(bus) -> None:
         seq,
         "cast",
         10,
-        {"skill": "fireball", "origin": [200.0, 360.0], "aim": {"dx": 1.0, "dy": 0.0}},
+        {"skill": "fireball", "origin": [520.0, 400.0], "aim": {"dx": 1.0, "dy": 0.0}},
     )
     hit_x: Optional[float] = None
     hit_ttl: Optional[float] = None
-    max_x = 200.0
+    max_x = 520.0
     last_speed = 0.0
     expired_before_hit = False
     t_end = time.time() + 4.5
@@ -370,7 +404,7 @@ def live_checks(bus) -> None:
             if e.get("type") == "projectile" and e.get("kind") == "fireball"
         ]
         if not projs:
-            if hit_x is None and max_x > 200.0:
+            if hit_x is None and max_x > 520.0:
                 expired_before_hit = True
             if hit_x is not None:
                 break
@@ -388,7 +422,7 @@ def live_checks(bus) -> None:
         fail("fireball vel.x=%s want ~%s" % (last_speed, FIREBALL_EXPECT))
     if hit_x is None:
         fail(
-            "fireball from x=200 never reached x=%s (max_x=%.1f speed=%.1f expired=%s)"
+            "fireball from x=520 never reached x=%s (max_x=%.1f speed=%.1f expired=%s)"
             % (FIREBALL_HIT_X, max_x, last_speed, expired_before_hit)
         )
     if hit_ttl is not None and hit_ttl <= 0.0:
@@ -400,6 +434,10 @@ def live_checks(bus) -> None:
 
     drain_states(bus, 3.0)
     act(bus, seq, "stop", 6, {"actor": "c1"})
+    # Magma + several casts drain fox MP; rest so the clash fireball can fire.
+    act(bus, seq, "rest", 6, {"on": True, "actor": "c1"})
+    drain_states(bus, 1.6)
+    act(bus, seq, "rest", 6, {"on": False, "actor": "c1"})
     act(bus, seq, "move", 6, {"actor": "e1", "x": 980.0, "y": 360.0})
     back = None
     deadline = time.time() + 6.0
@@ -412,6 +450,19 @@ def live_checks(bus) -> None:
     if back is None:
         fail("e1 did not return to (980,360)")
     act(bus, seq, "stop", 6, {"actor": "e1"})
+    # Execute uses creature pos, not wire origin. Put c1 on the same y as e1.
+    act(bus, seq, "move", 6, {"actor": "c1", "x": 520.0, "y": 360.0})
+    lined = None
+    deadline = time.time() + 4.0
+    while time.time() < deadline:
+        st = wait_state(bus, 1.0)
+        pos = creature(st, "c1")["pos"]
+        if abs(float(pos[0]) - 520.0) <= 16.0 and abs(float(pos[1]) - 360.0) <= 16.0:
+            lined = st
+            break
+    if lined is None:
+        fail("c1 did not line up at (520,360) for clash")
+    act(bus, seq, "stop", 6, {"actor": "c1"})
     charge_until(bus, seq, 0.85, actor="c1", epoch=7)
     charge_until(bus, seq, 0.85, actor="e1", epoch=7)
     hp_before = {

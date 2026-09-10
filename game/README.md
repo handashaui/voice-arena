@@ -47,8 +47,15 @@ The driver completes hello, reads a 20 Hz `state`, sends `move` / `stop` / `char
 1280x720 arena, top-left origin, +y down, pixels. Floor is a code-drawn dry-dirt valley (`game/valley_map.gd`), camera full-arena.
 `c1` Kitsu at pocket (220, 400). `e1` is 岩龟 Boulder at nest (980, 360).
 Valley props in `state.payload.objects`: four `earth_wall` around the pocket (`pocket-wall-n/s/e/w`).
+Those four segments fully enclose the pit (overlapping corners, collision on).
 `interact` is the only object verb. Boulder numbers: `docs/params.md`.
-Headless map proof: `python3 tools/test_map.py`.
+Headless map proof: `python3 tools/test_map.py`. Pocket closed + fireball-on-wall: `python3 tools/test_vfx.py`.
+In-engine skill clip (Godot Movie Maker, writes `out/kit-<skill>.avi`, gitignored):
+
+```
+tools/record_skill.sh fireball
+godot --path game --write-movie out/kit-fireball.avi --resolution 1280x720 --fixed-fps 30 -- --skip-boot --no-boss-ai --kit-clip=fireball
+```
 Headless without `--boss-ai` leaves Boulder idle so `tune_check.py` can still command `e1`.
 Feel numbers (move 200 px/s, burst 140 px, fireball 400 px/s, hop cap 120 px): `docs/params.md`.
 Windowed boot: poster `docs/design/boot/hey-kitsu.jpg` then C 环形 select; 出战 binds `hello.persona`. Headless skips boot.

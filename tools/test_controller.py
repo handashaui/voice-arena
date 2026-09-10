@@ -161,6 +161,11 @@ def test_tools_json():
         "flurry",
         "dash_cut",
         "dart",
+        "flame_dash",
+        "magma_fall",
+        "fire_line",
+        "flame_bite",
+        "heat_ward",
     ):
         check(skill in desc, f"cast desc missing {skill}")
     check("不需蓄力即可放出" in desc, desc)
@@ -206,7 +211,7 @@ def test_persona_library():
             "name": "火狐",
             "stats": {"hp_max": 100, "mp_max": 50, "move_speed": 200},
             "loc": (False, True),
-            "skills": ["fireball", "iron_claw", "spark"],
+            "skills": ["fireball", "iron_claw", "spark", "flame_dash", "magma_fall", "fire_line", "flame_bite", "heat_ward"],
         },
         "owl": {
             "name": "猫头鹰",

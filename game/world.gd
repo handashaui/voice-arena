@@ -27,6 +27,7 @@ const _CreatureGD := preload("res://creature.gd")
 const _ProjectileGD := preload("res://projectile.gd")
 const _BootFlowGD := preload("res://boot_flow.gd")
 const _ValleyMapGD := preload("res://valley_map.gd")
+const _VfxGD := preload("res://vfx.gd")
 const PROJ_DEFAULTS := {
 	"speed": 400.0,
 	"damage": 16.0,
@@ -81,6 +82,8 @@ var _desk_files := {}
 var _tex_file: Texture2D
 var _cave_pos := Vector2(220.0, 400.0)
 var _have_cave_pos := false
+var _kit_clip := ""
+var _heat_ward_left := {}
 
 
 func _ready() -> void:
@@ -94,15 +97,18 @@ func _ready() -> void:
 	_load_art()
 	_build_desktop()
 	_parse_boss_ai()
+	_parse_loco_demo()
+	_parse_kit_clip()
 	_spawn_creatures()
 	_spawn_valley_objects()
-	_parse_loco_demo()
 	bus = $Bus
 	bus.start(self)
 	_build_hud()
 	_maybe_boot()
 	if _loco_demo:
 		_start_loco_demo()
+	elif _kit_clip != "":
+		_start_kit_clip()
 
 
 func _physics_process(delta: float) -> void:
@@ -116,6 +122,7 @@ func _physics_process(delta: float) -> void:
 	_tick_clashes()
 	_tick_boss(delta)
 	_tick_object_visuals()
+	_tick_heat_ward(delta)
 
 
 func _lock_arena_viewport() -> void:
@@ -239,11 +246,13 @@ func _design_dir() -> String:
 func _want_boot() -> bool:
 	if DisplayServer.get_name() == "headless":
 		return false
+	if _kit_clip != "":
+		return false
 	if str(OS.get_environment("VA_SKIP_BOOT")) in ["1", "true", "yes"]:
 		return false
 	for a in OS.get_cmdline_user_args():
 		var s := str(a)
-		if s == "--skip-boot" or s == "--loco-demo":
+		if s == "--skip-boot" or s == "--loco-demo" or s.begins_with("--kit-clip"):
 			return false
 	return true
 
@@ -332,6 +341,113 @@ func _parse_loco_demo() -> void:
 	for a in OS.get_cmdline_user_args():
 		if str(a) == "--loco-demo":
 			_loco_demo = true
+
+
+func _parse_kit_clip() -> void:
+	var args := OS.get_cmdline_user_args()
+	var i := 0
+	while i < args.size():
+		var a := str(args[i])
+		if a.begins_with("--kit-clip="):
+			_kit_clip = a.substr(11).strip_edges()
+		elif a == "--kit-clip" and i + 1 < args.size():
+			i += 1
+			_kit_clip = str(args[i]).strip_edges()
+		i += 1
+
+
+func _start_kit_clip() -> void:
+	_boss_ai = false
+	match_live = true
+	_any_bound = true
+	var cam := get_node_or_null("ArenaCam")
+	if cam:
+		cam.anchor_mode = Camera2D.ANCHOR_MODE_DRAG_CENTER
+		cam.position = _ValleyMapGD.MARKERS["pocket"]
+		cam.zoom = Vector2(2.5, 2.5)
+	if _hud:
+		_hud.visible = false
+	var e1 = creatures.get(BOSS_ID)
+	if e1:
+		e1.visible = false
+		e1.apply_stop()
+	var c1 = creatures.get("c1")
+	if c1:
+		for sid in skills.keys():
+			if not c1.knows(str(sid)):
+				c1.learned.append(str(sid))
+		c1.mp = c1.mp_max
+		c1.hp = c1.hp_max
+		c1.facing = Vector2.RIGHT
+		if c1.has_method("set_display_name"):
+			c1.set_display_name("Kitsu")
+	_rise_earth_walls()
+	var hold := 3.2
+	var skill := _kit_clip
+	var delay := 0.65
+	match skill:
+		"walls", "earth_cage", "earth_wall", "土墙围困":
+			delay = 0.05
+			hold = 2.4
+			skill = ""
+		"fireball":
+			hold = 3.5
+		"flame_dash":
+			hold = 2.8
+		"magma_fall":
+			hold = 3.2
+		"fire_line":
+			hold = 3.0
+		"flame_bite":
+			hold = 2.5
+		"heat_ward":
+			hold = 3.0
+		"earth_dash", "土冲锋":
+			hold = 2.6
+		_:
+			if skill == "":
+				hold = 2.4
+			else:
+				hold = 3.2
+	if skill == "earth_dash" or skill == "土冲锋":
+		get_tree().create_timer(delay).timeout.connect(func() -> void:
+			var c = creatures.get("c1")
+			if c:
+				c.start_dash(Vector2.RIGHT, 360.0, 0.32, {
+					"skill": "earth_dash",
+					"damage": 12.0,
+					"up_speed": 0.0,
+					"radius": 24.0,
+					"knockback": 30.0,
+					"range": 80.0,
+					"desc": {},
+				})
+				if c.has_method("puff_dust"):
+					c.puff_dust()
+		)
+	elif skill != "":
+		var sid := skill
+		get_tree().create_timer(delay).timeout.connect(func() -> void:
+			_clip_cast(sid)
+		)
+	get_tree().create_timer(delay + hold).timeout.connect(func() -> void:
+		get_tree().quit(0)
+	)
+
+
+func _clip_cast(skill: String) -> void:
+	if not creatures.has("c1"):
+		return
+	var aim := {"dx": 1.0, "dy": 0.0}
+	if skill == "magma_fall":
+		aim = {"x": 299.0, "y": 400.0}
+	apply_action({
+		"verb": "cast",
+		"epoch": 1,
+		"actor": "c1",
+		"skill": skill,
+		"aim": aim,
+	}, "c1")
 
 
 func _start_loco_demo() -> void:
@@ -645,6 +761,7 @@ func _verb_cast(c, p: Dictionary, epoch: int) -> Dictionary:
 		"dir": dir,
 		"desc": desc,
 		"home_id": home_id,
+		"target": aim_res.get("point", origin),
 	}
 	if windup <= 0.0001:
 		_execute_skill(job)
@@ -687,11 +804,20 @@ func _execute_skill(job: Dictionary) -> void:
 	var origin: Vector2 = c.position + dir * ORIGIN_OFFSET
 	var desc: Dictionary = job.get("desc", {})
 	var kind := str(desc.get("kind", "projectile"))
+	var target: Vector2 = job.get("target", c.position)
 	match kind:
 		"melee":
 			_spawn_melee(skill, c, origin, dir, desc)
+			if skill == "flame_bite":
+				on_hit_burst(c.position + dir.normalized() * minf(float(desc.get("range", 48)), ORIGIN_OFFSET + 16.0), true)
 		"dash":
 			_start_dash(c, dir, skill, desc)
+		"ground_aoe":
+			_spawn_magma(c, target, dir, desc)
+		"ground_line":
+			_spawn_fire_line(c, dir, desc)
+		"ward":
+			_apply_heat_ward(c, desc)
 		_:
 			_spawn_projectile(skill, c, origin, dir, desc, str(job.get("home_id", "")))
 
@@ -728,7 +854,7 @@ func _spawn_melee(skill: String, c, origin: Vector2, dir: Vector2, desc: Diction
 
 
 func _start_dash(c, dir: Vector2, skill: String, desc: Dictionary) -> void:
-	var duration := float(desc.get("duration", 0.2))
+	var duration := float(desc.get("duration", desc.get("lifetime", 0.2)))
 	var speed := float(desc.get("speed", c.native_speed * 1.5))
 	c.start_dash(dir, speed, duration, {
 		"skill": skill,
@@ -739,6 +865,10 @@ func _start_dash(c, dir: Vector2, skill: String, desc: Dictionary) -> void:
 		"range": float(desc.get("range", 60)),
 		"desc": desc,
 	})
+	if skill == "flame_dash" and c.has_method("set_fire_trail"):
+		c.set_fire_trail(true)
+	elif c.has_method("puff_dust"):
+		c.puff_dust()
 
 
 func _first_enemy_near(c, radius: float):
@@ -760,6 +890,7 @@ func on_dash_moved(c) -> void:
 		_boss_try_smash_covers(c)
 		if not c.is_dashing():
 			return
+	_dash_touch_walls(c)
 	if c.dash_already_hit():
 		return
 	var other = _first_enemy_near(c, c.dash_radius())
@@ -772,6 +903,8 @@ func on_dash_ended(c) -> void:
 	if not c.is_dashing():
 		return
 	var skill: String = str(c.dash_skill())
+	if c.has_method("set_fire_trail"):
+		c.set_fire_trail(false)
 	if skill == "eagle_strike":
 		c.finish_dash(true)
 	elif skill == "dash_cut":
@@ -907,7 +1040,7 @@ func _resolve_aim(c, p: Dictionary, origin: Vector2) -> Dictionary:
 		var d: Vector2 = (pos as Vector2) - origin
 		if d.length() <= 0.0001:
 			d = c.facing if c.facing.length() > 0.001 else Vector2.RIGHT
-		return {"ok": true, "dir": d.normalized(), "entity": eid}
+		return {"ok": true, "dir": d.normalized(), "entity": eid, "point": pos as Vector2}
 	if has_dir:
 		if not aim.has("dx") or not aim.has("dy") or not _is_num(aim["dx"]) or not _is_num(aim["dy"]):
 			return {"ok": false, "code": "bad_args", "msg": "aim dx,dy required"}
@@ -916,7 +1049,8 @@ func _resolve_aim(c, p: Dictionary, origin: Vector2) -> Dictionary:
 		var d2 := Vector2(float(aim["dx"]), float(aim["dy"]))
 		if d2.length() <= 0.0001:
 			return {"ok": false, "code": "bad_args", "msg": "direction (0,0) is invalid"}
-		return {"ok": true, "dir": d2.normalized(), "entity": ""}
+		var n2 := d2.normalized()
+		return {"ok": true, "dir": n2, "entity": "", "point": origin + n2 * 48.0}
 	if not aim.has("x") or not aim.has("y") or not _is_num(aim["x"]) or not _is_num(aim["y"]):
 		return {"ok": false, "code": "bad_args", "msg": "aim x,y required"}
 	if not is_finite(float(aim["x"])) or not is_finite(float(aim["y"])):
@@ -925,7 +1059,7 @@ func _resolve_aim(c, p: Dictionary, origin: Vector2) -> Dictionary:
 	var d3 := pt - origin
 	if d3.length() <= 0.0001:
 		d3 = c.facing if c.facing.length() > 0.001 else Vector2.RIGHT
-	return {"ok": true, "dir": d3.normalized(), "entity": ""}
+	return {"ok": true, "dir": d3.normalized(), "entity": "", "point": pt}
 
 
 func export_state() -> Dictionary:
@@ -1308,6 +1442,7 @@ func _spawn_valley_objects() -> void:
 		o["node"] = _make_object_node(o)
 		objects[str(o["id"])] = o
 		_object_order.append(str(o["id"]))
+	_rise_earth_walls()
 
 
 func _make_object_node(o: Dictionary) -> Node2D:
@@ -1320,12 +1455,25 @@ func _make_object_node(o: Dictionary) -> Node2D:
 	var r: float = float(o.get("radius", 16.0))
 	if kind == "earth_wall":
 		var sz: Vector2 = o.get("size", Vector2(r * 2.0, 18.0))
-		var vis := ColorRect.new()
-		vis.color = Color(0.45, 0.32, 0.20, 1)
-		vis.size = sz
-		vis.position = -sz * 0.5
-		vis.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var vis := Sprite2D.new()
+		vis.name = "Vis"
+		vis.texture = PixelVfx.wall_tex(sz)
+		vis.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		vis.centered = true
 		n.add_child(vis)
+		var body := StaticBody2D.new()
+		body.name = "Body"
+		body.collision_layer = 4
+		body.collision_mask = 0
+		body.add_to_group("wall")
+		body.set_meta("oid", str(o["id"]))
+		body.set_meta("eid", str(o["id"]))
+		var cs := CollisionShape2D.new()
+		var rect := RectangleShape2D.new()
+		rect.size = sz
+		cs.shape = rect
+		body.add_child(cs)
+		n.add_child(body)
 	elif kind == "water":
 		n.add_child(_oval_sprite(r * 2.2, r * 1.25, Color(0.22, 0.45, 0.72, 0.72)))
 	elif role == "cover":
@@ -1387,6 +1535,10 @@ func _tick_object_visuals() -> void:
 			node.modulate = Color(0.55, 0.55, 0.55, 0.7)
 		elif str(o.get("state", "")) == "triggered":
 			node.modulate = Color(0.7, 0.7, 0.7, 0.35)
+		elif str(o.get("state", "")) == "melted":
+			node.modulate = Color(0.85, 0.28, 0.08, 0.8)
+		elif str(o.get("state", "")) == "gap":
+			node.modulate = Color(0.45, 0.32, 0.22, 0.45)
 
 
 func _smash_cover(obj: Dictionary, from_interact: bool) -> void:
@@ -1574,6 +1726,157 @@ func _boss_enter_stun_window() -> void:
 		boss.apply_stop()
 	_boss_phase = "stun_window"
 	_boss_phase_left = BOSS_STUN_WINDOW_S
+
+
+func _vfx_parent() -> Node:
+	if has_node("Vfx"):
+		return $Vfx
+	return self
+
+
+func on_hit_burst(pos: Vector2, fire: bool = true) -> void:
+	PixelVfx.burst(_vfx_parent(), pos, fire)
+
+
+func on_proj_wall(p, body: Node) -> void:
+	var pos: Vector2 = p.position if p else Vector2.ZERO
+	on_hit_burst(pos, true)
+	var oid := ""
+	if body and body.has_meta("oid"):
+		oid = str(body.get_meta("oid"))
+	elif body and body.get_parent():
+		oid = str(body.get_parent().name)
+	if oid != "" and objects.has(oid):
+		var o: Dictionary = objects[oid]
+		if str(o.get("kind", "")) == "earth_wall" and str(o.get("state", "intact")) == "intact":
+			# Fireball dies on intact dirt. Dash is what opens a gap.
+			pass
+
+
+func _spawn_magma(c, target: Vector2, dir: Vector2, desc: Dictionary) -> void:
+	var rad := float(desc.get("radius", 72.0))
+	var life := float(desc.get("lifetime", 0.9))
+	var at: Vector2 = target
+	if at.length() <= 0.0001:
+		at = c.position + dir * 24.0
+	PixelVfx.magma_pool(_vfx_parent(), at, rad, life)
+	_melt_near_walls(at, dir, rad)
+
+
+func _spawn_fire_line(c, dir: Vector2, desc: Dictionary) -> void:
+	var reach := float(desc.get("range", 160.0))
+	var life := float(desc.get("lifetime", 1.6))
+	var width := float(desc.get("radius", 8.0)) * 1.6
+	var a: Vector2 = c.position + dir.normalized() * 12.0
+	var b: Vector2 = a + dir.normalized() * reach
+	PixelVfx.fire_line(_vfx_parent(), a, b, width, life)
+
+
+func _apply_heat_ward(c, desc: Dictionary) -> void:
+	var life := clampf(float(desc.get("lifetime", 1.5)), 1.2, 1.8)
+	PixelVfx.heat_ward(c, life)
+	_heat_ward_left[c.eid] = life
+
+
+func _tick_heat_ward(delta: float) -> void:
+	if _heat_ward_left.is_empty():
+		return
+	var drop: Array = []
+	for eid in _heat_ward_left.keys():
+		_heat_ward_left[eid] = float(_heat_ward_left[eid]) - delta
+		if float(_heat_ward_left[eid]) <= 0.0:
+			drop.append(eid)
+	for eid in drop:
+		_heat_ward_left.erase(eid)
+
+
+func _melt_near_walls(origin: Vector2, dir: Vector2, radius: float) -> void:
+	var best = null
+	var best_score := 1e9
+	for oid in objects.keys():
+		var o: Dictionary = objects[oid]
+		if str(o.get("kind", "")) != "earth_wall":
+			continue
+		if str(o.get("state", "intact")) != "intact":
+			continue
+		var d := _dist_to_aabb(origin, o["pos"], o.get("size", Vector2(18, 18)))
+		if d > radius + 12.0:
+			continue
+		var along := (o["pos"] as Vector2 - origin).dot(dir.normalized() if dir.length() > 0.0001 else Vector2.RIGHT)
+		var score := d - along * 0.35
+		if score < best_score:
+			best_score = score
+			best = o
+	if best != null:
+		_set_earth_wall_state(best, "melted")
+
+
+func _dash_touch_walls(c) -> void:
+	var skill := str(c.dash_skill())
+	if skill != "flame_dash":
+		return
+	for oid in objects.keys():
+		var o: Dictionary = objects[oid]
+		if str(o.get("kind", "")) != "earth_wall":
+			continue
+		if str(o.get("state", "intact")) != "intact":
+			continue
+		if _overlaps_wall_box(c, o):
+			_set_earth_wall_state(o, "gap")
+			on_hit_burst(c.position, true)
+			return
+
+
+func _overlaps_wall_box(c, obj: Dictionary) -> bool:
+	var d := _dist_to_aabb(c.position, obj["pos"], obj.get("size", Vector2(18, 18)))
+	return d <= float(c.body_radius()) + 2.0
+
+
+func _dist_to_aabb(p: Vector2, center: Vector2, size: Vector2) -> float:
+	var half := size * 0.5
+	var dx := maxf(0.0, absf(p.x - center.x) - half.x)
+	var dy := maxf(0.0, absf(p.y - center.y) - half.y)
+	return sqrt(dx * dx + dy * dy)
+
+
+func _set_earth_wall_state(obj: Dictionary, state: String) -> void:
+	if str(obj.get("state", "")) == state:
+		return
+	obj["state"] = state
+	var node: Node2D = obj.get("node")
+	var open := state in ["melted", "gap", "smashed"]
+	if node:
+		var body := node.get_node_or_null("Body")
+		if body:
+			body.collision_layer = 0 if open else 4
+			body.set_deferred("collision_layer", 0 if open else 4)
+		var vis := node.get_node_or_null("Vis")
+		if vis and open:
+			vis.scale = Vector2(1.0, 0.28 if state == "melted" else 0.22)
+	var pos: Vector2 = obj["pos"]
+	emit_world_event("object_changed", state, {"object": str(obj["id"]), "pos": [pos.x, pos.y]})
+
+
+func _rise_earth_walls() -> void:
+	for oid in objects.keys():
+		var o: Dictionary = objects[oid]
+		if str(o.get("kind", "")) != "earth_wall":
+			continue
+		if str(o.get("state", "intact")) != "intact":
+			continue
+		var node: Node2D = o.get("node")
+		if node == null:
+			continue
+		var sz: Vector2 = o.get("size", Vector2(18, 18))
+		var vis := node.get_node_or_null("Vis")
+		if vis == null:
+			continue
+		vis.scale = Vector2(1.0, 0.08)
+		vis.position = Vector2(0.0, sz.y * 0.46)
+		var tw := create_tween()
+		tw.set_parallel(true)
+		tw.tween_property(vis, "scale", Vector2.ONE, 0.55).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(vis, "position", Vector2.ZERO, 0.55).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func _ack(ok: bool, verb: String, epoch: int, actor: String, code: String, msg: String) -> Dictionary:

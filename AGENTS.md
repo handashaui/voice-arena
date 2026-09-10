@@ -18,7 +18,10 @@ Do not invent new message types for new skills; add a row to `skills.json` and k
 Arena props ride `state.payload.objects[]` (`kind` in `water|trigger|hidden|earth_wall`), not `entities`.
 The live room is a code-drawn dry-dirt valley (`game/valley_map.gd`), not `layout-f-bowl.jpg`.
 Named markers: `pocket` `yard` `nest` `nest_rock` `lowland` `boulder_zone` `rim` (pixels in `docs/params.md`); `state.payload.markers` reports them.
-Pocket spawns four `kind=earth_wall` (`pocket-wall-n/s/e/w`, `intact`).
+Pocket spawns four `kind=earth_wall` (`pocket-wall-n/s/e/w`, `intact`) that fully enclose the pit (N/S 176×18, W/E 18×166, corners overlap, collision on).
+`magma_fall` melts the near wall; `flame_dash` that touches a wall sets `gap`; a `fireball` dies on an intact wall (pixel spark burst) and does not pass through.
+In-engine kit clips: `tools/record_skill.sh fireball` (Godot Movie Maker → `out/kit-fireball.avi`, gitignored). Do not drop image-model GIFs into `docs/design/tutorial/`.
+Headless VFX proof: `python3 tools/test_vfx.py`.
 Magma-cave `water-1` / `stalactite-1` / `hidden-1` / old covers are gone.
 `c1` spawns in `pocket` (220, 400); `e1` idles at `nest` (980, 360). Headless proof: `python3 tools/test_map.py`.
 World cues the controller must not scrape from chat are `type: "world_event"` (`object_changed`, `creature_sense`, plus `event` tokens such as `boss_charges`, `match_over`).
