@@ -26,6 +26,23 @@ const POCKET_WALLS := [
 	{"id": "pocket-wall-w", "pos": Vector2(141, 400), "size": Vector2(18, 166)},
 	{"id": "pocket-wall-e", "pos": Vector2(299, 400), "size": Vector2(18, 166)},
 ]
+# Combat enclose: same 3/4 box as the pocket, a yard around the prey.
+const COMBAT_SPAN := Vector2(220, 200)
+
+
+static func combat_wall_specs(center: Vector2) -> Array:
+	var cap := WALL_CAP_PX
+	var span_x := COMBAT_SPAN.x
+	var span_y := COMBAT_SPAN.y
+	var cx := clampf(center.x, span_x * 0.5 + 16.0, ARENA.x - span_x * 0.5 - 16.0)
+	var cy := clampf(center.y, span_y * 0.5 + 16.0, ARENA.y - span_y * 0.5 - 16.0)
+	var c := Vector2(cx, cy)
+	return [
+		{"id": "combat-wall-n", "pos": c + Vector2(0.0, -span_y * 0.5), "size": Vector2(span_x, cap)},
+		{"id": "combat-wall-s", "pos": c + Vector2(0.0, span_y * 0.5), "size": Vector2(span_x, cap)},
+		{"id": "combat-wall-w", "pos": c + Vector2(-span_x * 0.5, 0.0), "size": Vector2(cap, span_y)},
+		{"id": "combat-wall-e", "pos": c + Vector2(span_x * 0.5, 0.0), "size": Vector2(cap, span_y)},
+	]
 
 const DIRT := Color(0.62, 0.48, 0.32, 1)
 const RIM := Color(0.33, 0.23, 0.15, 1)

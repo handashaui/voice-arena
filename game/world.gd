@@ -18,11 +18,20 @@ const BOSS_RADIUS := 36.0
 const BOSS_CHARGE_SPEED := 260.0
 const BOSS_CHARGE_SECS := 3.2
 const BOSS_CHARGE_DAMAGE := 18.0
-const BOSS_WARMUP_S := 0.6
-const BOSS_SHIELD_S := 5.0
-const BOSS_STUN_WINDOW_S := 2.5
-const BOSS_COVER_STUN_S := 3.0
+const BOSS_WINDUP_S := 0.45
+const BOSS_STUN_S := 2.2
+const BOSS_SHELL_S := 2.4
+const BOSS_PEEK_S := 2.0
+const BOSS_SHELL_FIRE_SCALE := 0.05
+const BOSS_SHELL_MAGMA_DPS := 8.0
+const BOSS_BOULDER_DAMAGE := 22.0
+const BOSS_BOULDER_RADIUS := 72.0
 const BOSS_CMD_HOLD_S := 60.0
+const NEST_ROCK_RADIUS := 48.0
+const SWAMP_RADIUS := 56.0
+const SWAMP_SLOW := 0.45
+const SWAMP_DASH_SCALE := 0.4
+const BOSS_PHASES := ["idle", "windup", "charge", "shell", "peek", "stunned"]
 const _CreatureGD := preload("res://creature.gd")
 const _ProjectileGD := preload("res://projectile.gd")
 const _BootFlowGD := preload("res://boot_flow.gd")
@@ -74,7 +83,9 @@ var _boss_ai := true
 var _boss_phase := "idle"
 var _boss_phase_left := 0.0
 var _boss_hold := 0.0
-var _boss_under_sent := false
+var _boss_next := ""
+var _boss_enclosed := false
+var _magma_pools: Array = []
 var scene_id := SCENE_CAVE
 var _arena_map: Node
 var _desktop_map: Node
@@ -392,10 +403,17 @@ func _start_kit_clip() -> void:
 	_any_bound = true
 	if _hud:
 		_hud.visible = false
+	var turtle := _kit_clip in ["turtle_wall", "turtle_charge"]
 	var e1 = creatures.get(BOSS_ID)
 	if e1:
-		e1.visible = false
-		e1.apply_stop()
+		if turtle:
+			e1.visible = true
+			e1.apply_stop()
+			if e1.has_method("set_bars_visible"):
+				e1.set_bars_visible(false)
+		else:
+			e1.visible = false
+			e1.apply_stop()
 	var c1 = creatures.get("c1")
 	if c1:
 		for sid in skills.keys():
@@ -407,7 +425,10 @@ func _start_kit_clip() -> void:
 		if c1.has_method("set_bars_visible"):
 			c1.set_bars_visible(false)
 	_rise_earth_walls()
-	play_cam("pocket_tight")
+	if turtle:
+		play_cam("full_arena")
+	else:
+		play_cam("pocket_tight")
 	var hold := 3.6
 	var skill := _kit_clip
 	var delay := 0.65
@@ -416,6 +437,16 @@ func _start_kit_clip() -> void:
 			delay = 0.05
 			hold = 3.4
 			skill = ""
+		"turtle_wall":
+			delay = 0.35
+			hold = 3.4
+			skill = ""
+			get_tree().create_timer(delay).timeout.connect(_clip_turtle_wall)
+		"turtle_charge":
+			delay = 0.35
+			hold = 3.2
+			skill = ""
+			get_tree().create_timer(delay).timeout.connect(_clip_turtle_charge)
 		"pull_out":
 			delay = 0.55
 			hold = 3.4
@@ -487,6 +518,22 @@ func _clip_push_in() -> void:
 		c.position = _ValleyMapGD.MARKERS["pocket"]
 		c.apply_stop()
 	_restore_earth_walls()
+
+
+func _clip_turtle_wall() -> void:
+	play_cam("full_arena")
+	_boss_enclose()
+
+
+func _clip_turtle_charge() -> void:
+	play_cam("full_arena")
+	var nest: Vector2 = _ValleyMapGD.MARKERS["nest"]
+	var rock: Vector2 = _ValleyMapGD.MARKERS["nest_rock"]
+	var e1 = creatures.get(BOSS_ID)
+	if e1:
+		e1.position = nest
+		e1.visible = true
+	_boss_start_charge(rock - nest)
 
 
 func _clip_cast(skill: String) -> void:
@@ -911,6 +958,8 @@ func _spawn_melee(skill: String, c, origin: Vector2, dir: Vector2, desc: Diction
 func _start_dash(c, dir: Vector2, skill: String, desc: Dictionary) -> void:
 	var duration := float(desc.get("duration", desc.get("lifetime", 0.2)))
 	var speed := float(desc.get("speed", c.native_speed * 1.5))
+	if skill == "flame_dash" and _in_swamp(c):
+		duration *= SWAMP_DASH_SCALE
 	c.start_dash(dir, speed, duration, {
 		"skill": skill,
 		"damage": float(desc.get("damage", 20)),
@@ -942,8 +991,7 @@ func on_dash_moved(c) -> void:
 	if not c.is_dashing():
 		return
 	if str(c.dash_skill()) == "boss_charge":
-		_boss_try_smash_covers(c)
-		if not c.is_dashing():
+		if _boss_charge_crash(c):
 			return
 	_dash_touch_walls(c)
 	if c.dash_already_hit():
@@ -968,7 +1016,7 @@ func on_dash_ended(c) -> void:
 	elif skill == "boss_charge":
 		c.finish_dash(false)
 		if _boss_phase == "charge":
-			_boss_enter_shield()
+			_boss_enter_shell()
 	else:
 		c.finish_dash(false)
 
@@ -987,7 +1035,7 @@ func _resolve_dash_hit(c, other) -> void:
 		other.take_hit(c.dash_damage(), kb)
 		c.finish_dash(false)
 		if _boss_phase == "charge":
-			_boss_enter_shield()
+			_boss_enter_shell()
 	else:
 		other.take_hit(c.dash_damage(), kb)
 		c.finish_dash(false)
@@ -1119,9 +1167,16 @@ func _resolve_aim(c, p: Dictionary, origin: Vector2) -> Dictionary:
 
 func export_state() -> Dictionary:
 	var entities: Array = []
+	var c1_row := {}
+	var e1_row := {}
 	for id in ["c1", "e1"]:
 		if creatures.has(id):
-			entities.append(creatures[id].export_entity())
+			var row: Dictionary = _actor_payload(id)
+			entities.append(row)
+			if id == "c1":
+				c1_row = row
+			else:
+				e1_row = row
 	for node in $Projectiles.get_children():
 		if node.is_in_group("projectile"):
 			entities.append(node.export_entity())
@@ -1146,6 +1201,10 @@ func export_state() -> Dictionary:
 		"entities": entities,
 		"objects": _export_objects(),
 	}
+	if not c1_row.is_empty():
+		payload["c1"] = c1_row
+	if not e1_row.is_empty():
+		payload["e1"] = e1_row
 	if _arena_map and _arena_map.has_method("export_markers"):
 		payload["markers"] = _arena_map.export_markers()
 	if _cam:
@@ -1157,6 +1216,15 @@ func export_state() -> Dictionary:
 	else:
 		payload["cam"] = "full_arena"
 	return payload
+
+
+func _actor_payload(id: String) -> Dictionary:
+	if not creatures.has(id):
+		return {}
+	var row: Dictionary = creatures[id].export_entity()
+	if id == BOSS_ID:
+		row["phase"] = _boss_phase
+	return row
 
 
 func _verb_interact(c, p: Dictionary, epoch: int) -> Dictionary:
@@ -1355,14 +1423,9 @@ func _apply_interact(_actor, obj: Dictionary, intent: String) -> void:
 		if str(obj.get("role", "")) == "cover" or oid.begins_with("cover-"):
 			_smash_cover(obj, true)
 			return
-	if oid == "stalactite-1" or intent in ["drop", "trigger"]:
-		_drop_stalactite()
-		return
 	if kind == "trigger":
 		if str(obj.get("role", "")) == "cover":
 			_smash_cover(obj, true)
-		elif oid == "stalactite-1":
-			_drop_stalactite()
 
 
 func _export_objects() -> Array:
@@ -1428,8 +1491,7 @@ func _try_open_match_cues() -> void:
 	_growled = true
 	emit_world_event("creature_sense", "growl", {"actor": "c1", "source": BOSS_ID})
 	if _boss_ai:
-		_boss_phase = "warmup"
-		_boss_phase_left = BOSS_WARMUP_S
+		_boss_arm()
 
 
 func _parse_boss_ai() -> void:
@@ -1495,24 +1557,55 @@ func _boulder_tex() -> Texture2D:
 
 
 func _spawn_valley_objects() -> void:
-	# Pocket earth walls. Combat walls later reuse kind=earth_wall.
 	_object_order = []
 	for spec in _ValleyMapGD.POCKET_WALLS:
-		var sz: Vector2 = spec["size"]
-		var o := {
-			"id": spec["id"],
-			"kind": "earth_wall",
-			"role": "earth_wall",
-			"pos": spec["pos"],
-			"size": sz,
-			"radius": maxf(sz.x, sz.y) * 0.5,
-			"state": "intact",
-			"visible": true,
-		}
-		o["node"] = _make_object_node(o)
-		objects[str(o["id"])] = o
-		_object_order.append(str(o["id"]))
+		_register_earth_wall(spec)
+	_register_object({
+		"id": "nest_rock",
+		"kind": "nest_rock",
+		"role": "nest_rock",
+		"pos": _ValleyMapGD.MARKERS["nest_rock"],
+		"radius": NEST_ROCK_RADIUS,
+		"state": "idle",
+		"visible": true,
+	})
+	_register_object({
+		"id": "boulder_zone",
+		"kind": "boulder",
+		"role": "boulder",
+		"pos": _ValleyMapGD.MARKERS["boulder_zone"],
+		"radius": BOSS_BOULDER_RADIUS,
+		"state": "idle",
+		"visible": true,
+	})
 	_rise_earth_walls()
+
+
+func _register_earth_wall(spec: Dictionary) -> Dictionary:
+	var sz: Vector2 = spec["size"]
+	var o := {
+		"id": spec["id"],
+		"kind": "earth_wall",
+		"role": "earth_wall",
+		"pos": spec["pos"],
+		"size": sz,
+		"radius": maxf(sz.x, sz.y) * 0.5,
+		"state": "intact",
+		"visible": true,
+	}
+	_register_object(o)
+	return objects[str(spec["id"])]
+
+
+func _register_object(o: Dictionary) -> void:
+	var oid := str(o.get("id", ""))
+	if oid == "":
+		return
+	if objects.has(oid):
+		return
+	o["node"] = _make_object_node(o)
+	objects[oid] = o
+	_object_order.append(oid)
 
 
 func _make_object_node(o: Dictionary) -> Node2D:
@@ -1539,12 +1632,16 @@ func _make_object_node(o: Dictionary) -> Node2D:
 		cs.shape = rect
 		body.add_child(cs)
 		n.add_child(body)
+	elif kind == "swamp":
+		n.add_child(_oval_sprite(r * 2.4, r * 1.4, Color(0.26, 0.36, 0.18, 0.82)))
+	elif kind == "boulder":
+		n.add_child(_oval_sprite(r * 2.0, r * 1.3, Color(0.42, 0.34, 0.28, 0.72)))
+	elif kind == "nest_rock":
+		pass
 	elif kind == "water":
 		n.add_child(_oval_sprite(r * 2.2, r * 1.25, Color(0.22, 0.45, 0.72, 0.72)))
 	elif role == "cover":
 		n.add_child(_oval_sprite(r * 2.0, r * 1.55, Color(0.45, 0.40, 0.36, 0.95)))
-	elif role == "stalactite":
-		n.add_child(_triangle_sprite(r * 1.4, r * 2.2, Color(0.55, 0.48, 0.42, 0.95)))
 	elif kind == "hidden":
 		n.add_child(_oval_sprite(r * 2.0, r * 2.0, Color(0.90, 0.35, 0.22, 0.95)))
 	add_child(n)
@@ -1568,23 +1665,6 @@ func _oval_sprite(w: float, h: float, color: Color) -> Sprite2D:
 	return spr
 
 
-func _triangle_sprite(w: float, h: float, color: Color) -> Sprite2D:
-	var tw := maxi(8, int(ceil(w)))
-	var th := maxi(8, int(ceil(h)))
-	var img := Image.create(tw, th, false, Image.FORMAT_RGBA8)
-	for y in th:
-		var t := float(y) / float(maxi(1, th - 1))
-		var half := (1.0 - t) * tw * 0.5
-		for x in tw:
-			if abs(x + 0.5 - tw * 0.5) <= half:
-				img.set_pixel(x, y, color)
-	var spr := Sprite2D.new()
-	spr.texture = ImageTexture.create_from_image(img)
-	spr.centered = true
-	spr.offset = Vector2(0, h * 0.25)
-	return spr
-
-
 func _tick_object_visuals() -> void:
 	var desk := scene_id == SCENE_DESKTOP
 	for oid in objects.keys():
@@ -1605,19 +1685,12 @@ func _tick_object_visuals() -> void:
 			node.modulate = Color(0.7, 0.7, 0.7, 0.35)
 
 
-func _smash_cover(obj: Dictionary, from_interact: bool) -> void:
+func _smash_cover(obj: Dictionary, _from_interact: bool) -> void:
 	if str(obj.get("state", "")) == "smashed":
 		return
 	obj["state"] = "smashed"
 	var pos: Vector2 = obj["pos"]
 	emit_world_event("object_changed", "smashed", {"object": str(obj["id"]), "pos": [pos.x, pos.y]})
-	var boss = creatures.get(BOSS_ID)
-	if boss == null:
-		return
-	var hit: bool = _overlaps_object(boss, obj)
-	if hit or (not from_interact and _boss_phase == "charge"):
-		if hit:
-			_stun_boss("cover")
 
 
 func _wet_object(obj: Dictionary) -> void:
@@ -1635,27 +1708,16 @@ func _reveal_object(obj: Dictionary) -> void:
 	emit_world_event("object_changed", "revealed", {"object": str(obj["id"]), "pos": [pos.x, pos.y]})
 
 
-func _drop_stalactite() -> void:
-	if not objects.has("stalactite-1"):
-		return
-	var obj: Dictionary = objects["stalactite-1"]
-	if str(obj.get("state", "")) == "triggered":
-		return
-	obj["state"] = "triggered"
-	var pos: Vector2 = obj["pos"]
-	emit_world_event("object_changed", "triggered", {"object": "stalactite-1", "pos": [pos.x, pos.y]})
-	var boss = creatures.get(BOSS_ID)
-	if boss != null:
-		_stun_boss("stalactite")
-
-
 func _stun_boss(_why: String) -> void:
 	var boss = creatures.get(BOSS_ID)
 	if boss == null or boss.cstate == "dead":
 		return
-	boss.apply_stun(BOSS_COVER_STUN_S)
+	if boss.is_dashing():
+		boss.finish_dash(false)
+	boss.apply_stun(BOSS_STUN_S)
 	_boss_phase = "stunned"
-	_boss_phase_left = BOSS_COVER_STUN_S
+	_boss_phase_left = BOSS_STUN_S
+	_boss_next = "shell"
 	emit_world_event("creature_sense", "boss_stunned", {"actor": BOSS_ID})
 
 
@@ -1665,31 +1727,24 @@ func _overlaps_object(c, obj: Dictionary) -> bool:
 	return c.position.distance_to(pos) <= reach
 
 
-func _in_water(c) -> bool:
-	if not objects.has("water-1"):
+func _in_swamp(c) -> bool:
+	if c == null:
 		return false
-	return _overlaps_object(c, objects["water-1"])
-
-
-func _under_stalactite(c) -> bool:
-	if not objects.has("stalactite-1"):
-		return false
-	var obj: Dictionary = objects["stalactite-1"]
-	# Overhead drop column: x-aligned with the hanging rock, any floor y.
-	# Column is the hanging rock's radius, not body+radius (that reached spawn x=980).
-	return abs(c.position.x - float(obj["pos"].x)) <= float(obj.get("radius", 40.0))
-
-
-func _boss_try_smash_covers(c) -> void:
 	for oid in objects.keys():
 		var o: Dictionary = objects[oid]
-		if str(o.get("role", "")) != "cover":
+		if str(o.get("kind", "")) != "swamp":
 			continue
-		if str(o.get("state", "")) == "smashed":
+		if str(o.get("state", "idle")) in ["dry", "melted"]:
 			continue
 		if _overlaps_object(c, o):
-			_smash_cover(o, false)
-			return
+			return true
+	return false
+
+
+func _boss_arm() -> void:
+	_boss_phase = "windup"
+	_boss_phase_left = BOSS_WINDUP_S
+	_boss_next = "enclose"
 
 
 func _tick_boss(delta: float) -> void:
@@ -1698,73 +1753,126 @@ func _tick_boss(delta: float) -> void:
 	var boss = creatures.get(BOSS_ID)
 	if boss == null:
 		return
-	var shielded: bool = _boss_phase == "shield" and not _in_water(boss) and str(boss.cstate) != "stunned"
-	boss.ignore_hits = shielded
-	boss.show_shield = shielded
-	if not _growled:
-		return
-	_tick_stalactite_sense(boss)
-	if _boss_phase != "charge" and not boss.is_dashing():
-		_try_stalactite_overlap_drop(boss)
+	_sync_boss_resist(boss)
+	_tick_swamp_slow()
+	_tick_magma_pools(delta)
 	if _boss_hold > 0.0:
 		_boss_hold -= delta
 		return
 	if not _boss_ai or not match_live:
 		return
+	if not _any_bound:
+		return
 	if boss.cstate == "dead":
 		return
 	if _boss_phase == "stunned":
-		if boss.cstate != "stunned":
-			_boss_enter_shield()
+		_boss_phase_left -= delta
+		if boss.cstate != "stunned" or _boss_phase_left <= 0.0:
+			_boss_enter_shell()
 		return
 	if _boss_phase == "charge":
+		if not boss.is_dashing():
+			_boss_enter_shell()
 		return
 	_boss_phase_left -= delta
 	if _boss_phase_left > 0.0:
 		return
-	if _boss_phase == "warmup" or _boss_phase == "stun_window":
+	if _boss_phase == "windup":
+		_boss_fire_next()
+	elif _boss_phase == "shell":
+		_boss_enter_peek()
+	elif _boss_phase == "peek":
+		_boss_phase = "windup"
+		_boss_phase_left = BOSS_WINDUP_S
+		_boss_next = "boulder"
+
+
+func _sync_boss_resist(boss) -> void:
+	var shell := _boss_phase == "shell"
+	boss.ignore_hits = false
+	boss.show_shield = false
+	boss.in_shell = shell
+	boss.hit_scale = BOSS_SHELL_FIRE_SCALE if shell else 1.0
+
+
+func _tick_swamp_slow() -> void:
+	var c1 = creatures.get("c1")
+	if c1 == null:
+		return
+	c1.speed_scale = SWAMP_SLOW if _in_swamp(c1) else 1.0
+
+
+func _boss_fire_next() -> void:
+	var move := _boss_next
+	if move == "enclose":
+		_boss_enclose()
+		_boss_next = "swamp"
+		_boss_phase = "windup"
+		_boss_phase_left = 0.25
+	elif move == "swamp":
+		_boss_swamp()
+		_boss_next = "charge"
+		_boss_phase = "windup"
+		_boss_phase_left = 0.35
+	elif move == "charge":
 		_boss_start_charge()
-	elif _boss_phase == "shield":
-		_boss_enter_stun_window()
+	elif move == "boulder":
+		_boss_falling_stone()
+		_boss_next = "charge"
+		_boss_phase = "windup"
+		_boss_phase_left = 0.40
+	else:
+		_boss_start_charge()
 
 
-func _tick_stalactite_sense(boss) -> void:
-	var under: bool = _under_stalactite(boss)
-	if under and not _boss_under_sent:
-		_boss_under_sent = true
-		var obj: Dictionary = objects["stalactite-1"]
-		var pos: Vector2 = obj["pos"]
-		emit_world_event("creature_sense", "boss_under_stalactite", {
-			"actor": BOSS_ID,
-			"object": "stalactite-1",
-			"pos": [pos.x, pos.y],
-		})
-	elif not under:
-		_boss_under_sent = false
-
-
-func _try_stalactite_overlap_drop(boss) -> void:
-	if not objects.has("stalactite-1"):
+func _boss_enclose() -> void:
+	if _boss_enclosed:
 		return
-	var obj: Dictionary = objects["stalactite-1"]
-	if str(obj.get("state", "")) == "triggered":
+	var prey = creatures.get("c1")
+	var center: Vector2 = prey.position if prey else _ValleyMapGD.MARKERS["yard"]
+	for spec in _ValleyMapGD.combat_wall_specs(center):
+		var o: Dictionary = _register_earth_wall(spec)
+		_rise_earth_wall_node(o.get("node"))
+	_boss_enclosed = true
+	emit_world_event("creature_sense", "boss_walled", {"actor": BOSS_ID})
+
+
+func _boss_swamp() -> void:
+	if objects.has("swamp-1"):
 		return
-	if _under_stalactite(boss):
-		_drop_stalactite()
+	var prey = creatures.get("c1")
+	var at: Vector2 = _ValleyMapGD.MARKERS["lowland"]
+	if prey:
+		at = prey.position
+	_register_object({
+		"id": "swamp-1",
+		"kind": "swamp",
+		"role": "swamp",
+		"pos": at,
+		"radius": SWAMP_RADIUS,
+		"state": "idle",
+		"visible": true,
+	})
+	emit_world_event("object_changed", "wet", {"object": "swamp-1", "pos": [at.x, at.y]})
 
 
-func _boss_start_charge() -> void:
+func _boss_start_charge(dir: Vector2 = Vector2(0, 0)) -> void:
 	var boss = creatures.get(BOSS_ID)
 	var prey = creatures.get("c1")
-	if boss == null or prey == null or boss.cstate == "dead":
+	if boss == null or boss.cstate == "dead":
 		return
-	var dir: Vector2 = prey.position - boss.position
-	if dir.length() <= 0.0001:
-		dir = Vector2.LEFT
-	dir = dir.normalized()
+	var aim := dir
+	if aim.length() <= 0.0001:
+		if prey:
+			aim = prey.position - boss.position
+		else:
+			aim = Vector2.LEFT
+	if aim.length() <= 0.0001:
+		aim = Vector2.LEFT
+	aim = aim.normalized()
 	_boss_phase = "charge"
 	_boss_phase_left = BOSS_CHARGE_SECS
-	boss.start_dash(dir, BOSS_CHARGE_SPEED, BOSS_CHARGE_SECS, {
+	boss.start_dash(aim, BOSS_CHARGE_SPEED, BOSS_CHARGE_SECS, {
 		"skill": "boss_charge",
 		"damage": BOSS_CHARGE_DAMAGE,
 		"up_speed": 0.0,
@@ -1773,23 +1881,81 @@ func _boss_start_charge() -> void:
 		"range": boss.body_radius(),
 		"desc": {},
 	})
+	if boss.has_method("puff_dust"):
+		boss.puff_dust()
 	emit_world_event("creature_sense", "boss_charges", {"actor": BOSS_ID})
 
 
-func _boss_enter_shield() -> void:
+func _boss_charge_crash(c) -> bool:
+	if c == null or str(c.dash_skill()) != "boss_charge":
+		return false
+	if objects.has("nest_rock") and _overlaps_object(c, objects["nest_rock"]):
+		_stun_boss("nest_rock")
+		return true
+	for oid in objects.keys():
+		var o: Dictionary = objects[oid]
+		if str(o.get("kind", "")) != "earth_wall":
+			continue
+		if str(o.get("state", "intact")) in ["melted", "gap", "smashed"]:
+			continue
+		if _overlaps_wall_box(c, o):
+			_stun_boss("wall")
+			return true
+	if c.is_on_wall():
+		for i in c.get_slide_collision_count():
+			var col = c.get_slide_collision(i)
+			if col == null:
+				continue
+			var collider = col.get_collider()
+			if collider == null:
+				continue
+			var oid := ""
+			if collider.has_meta("oid"):
+				oid = str(collider.get_meta("oid"))
+			elif collider.get_parent() and objects.has(str(collider.get_parent().name)):
+				oid = str(collider.get_parent().name)
+			if oid != "" and objects.has(oid) and str(objects[oid].get("kind", "")) == "earth_wall":
+				if str(objects[oid].get("state", "intact")) in ["melted", "gap", "smashed"]:
+					continue
+				_stun_boss("wall")
+				return true
+	return false
+
+
+func _boss_enter_shell() -> void:
 	var boss = creatures.get(BOSS_ID)
 	if boss and boss.cstate != "dead" and boss.cstate != "stunned":
 		boss.apply_stop()
-	_boss_phase = "shield"
-	_boss_phase_left = BOSS_SHIELD_S
+	_boss_phase = "shell"
+	_boss_phase_left = BOSS_SHELL_S
+	_boss_next = "peek"
 
 
-func _boss_enter_stun_window() -> void:
+func _boss_enter_peek() -> void:
 	var boss = creatures.get(BOSS_ID)
 	if boss and boss.cstate != "dead" and boss.cstate != "stunned":
 		boss.apply_stop()
-	_boss_phase = "stun_window"
-	_boss_phase_left = BOSS_STUN_WINDOW_S
+	_boss_phase = "peek"
+	_boss_phase_left = BOSS_PEEK_S
+	_boss_next = "boulder"
+	emit_world_event("creature_sense", "boss_peek", {"actor": BOSS_ID})
+
+
+func _boss_falling_stone() -> void:
+	var prey = creatures.get("c1")
+	var at: Vector2 = _ValleyMapGD.MARKERS["boulder_zone"]
+	if objects.has("boulder_zone"):
+		var obj: Dictionary = objects["boulder_zone"]
+		at = obj["pos"]
+		obj["state"] = "smashed"
+	on_hit_burst(at, false)
+	if prey and prey.position.distance_to(at) <= BOSS_BOULDER_RADIUS + float(prey.body_radius()):
+		prey.take_hit(BOSS_BOULDER_DAMAGE, Vector2.ZERO)
+	emit_world_event("creature_sense", "boss_boulder", {
+		"actor": BOSS_ID,
+		"pos": [at.x, at.y],
+		"object": "boulder_zone",
+	})
 
 
 func _vfx_parent() -> Node:
@@ -1820,11 +1986,60 @@ func on_proj_wall(p, body: Node) -> void:
 func _spawn_magma(c, target: Vector2, dir: Vector2, desc: Dictionary) -> void:
 	var rad := float(desc.get("radius", 72.0))
 	var life := float(desc.get("lifetime", 0.9))
+	var dmg := float(desc.get("damage", 20.0))
 	var at: Vector2 = target
 	if at.length() <= 0.0001:
 		at = c.position + dir * 24.0
 	PixelVfx.magma_pool(_vfx_parent(), at, rad, life)
 	_melt_near_walls(at, dir, rad)
+	_dry_swamp_at(at, rad)
+	_magma_pools.append({"pos": at, "radius": rad, "left": life, "damage": dmg})
+	_magma_hit_boss(at, rad, dmg)
+
+
+func _dry_swamp_at(at: Vector2, radius: float) -> void:
+	for oid in objects.keys():
+		var o: Dictionary = objects[oid]
+		if str(o.get("kind", "")) != "swamp":
+			continue
+		if str(o.get("state", "idle")) == "dry":
+			continue
+		var pos: Vector2 = o["pos"]
+		if pos.distance_to(at) <= radius + float(o.get("radius", SWAMP_RADIUS)):
+			o["state"] = "dry"
+			emit_world_event("object_changed", "melted", {"object": oid, "pos": [pos.x, pos.y]})
+
+
+func _magma_hit_boss(at: Vector2, radius: float, dmg: float) -> void:
+	var boss = creatures.get(BOSS_ID)
+	if boss == null or boss.cstate == "dead":
+		return
+	if boss.position.distance_to(at) > radius + float(boss.body_radius()):
+		return
+	if _boss_phase == "shell":
+		if boss.has_method("apply_damage"):
+			boss.apply_damage(maxf(1.0, dmg * 0.15))
+	else:
+		boss.take_hit(dmg, Vector2.ZERO)
+
+
+func _tick_magma_pools(delta: float) -> void:
+	if _magma_pools.is_empty():
+		return
+	var keep: Array = []
+	var boss = creatures.get(BOSS_ID)
+	for pool in _magma_pools:
+		pool["left"] = float(pool.get("left", 0.0)) - delta
+		if float(pool["left"]) <= 0.0:
+			continue
+		keep.append(pool)
+		if boss == null or boss.cstate == "dead" or _boss_phase != "shell":
+			continue
+		var at: Vector2 = pool["pos"]
+		if boss.position.distance_to(at) <= float(pool.get("radius", 72.0)) + float(boss.body_radius()):
+			if boss.has_method("apply_damage"):
+				boss.apply_damage(BOSS_SHELL_MAGMA_DPS * delta)
+	_magma_pools = keep
 
 
 func _spawn_fire_line(c, dir: Vector2, desc: Dictionary) -> void:
@@ -2021,26 +2236,29 @@ func _rise_earth_walls() -> void:
 			continue
 		if str(o.get("state", "intact")) != "intact":
 			continue
-		var node: Node2D = o.get("node")
-		if node == null:
-			continue
-		var cap := node.get_node_or_null("Cap")
-		var face := node.get_node_or_null("Face")
-		var side_n := node.get_node_or_null("Side")
-		var tw := create_tween()
-		tw.set_parallel(true)
-		if cap:
-			cap.scale = Vector2(1.0, 0.35)
-			cap.modulate.a = 0.55
-			tw.tween_property(cap, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-			tw.tween_property(cap, "modulate:a", 1.0, 0.22)
-		if face:
-			# Grow face height down from the cap. Do not squash a flat stamp.
-			face.scale = Vector2(1.0, 0.04)
-			tw.tween_property(face, "scale:y", 1.0, 0.62).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		if side_n:
-			side_n.scale = Vector2(1.0, 0.06)
-			tw.tween_property(side_n, "scale:y", 1.0, 0.58).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		_rise_earth_wall_node(o.get("node"))
+
+
+func _rise_earth_wall_node(node: Node) -> void:
+	if node == null:
+		return
+	var cap := node.get_node_or_null("Cap")
+	var face := node.get_node_or_null("Face")
+	var side_n := node.get_node_or_null("Side")
+	var tw := create_tween()
+	tw.set_parallel(true)
+	if cap:
+		cap.scale = Vector2(1.0, 0.35)
+		cap.modulate.a = 0.55
+		tw.tween_property(cap, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(cap, "modulate:a", 1.0, 0.22)
+	if face:
+		# Grow face height down from the cap. Do not squash a flat stamp.
+		face.scale = Vector2(1.0, 0.04)
+		tw.tween_property(face, "scale:y", 1.0, 0.62).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	if side_n:
+		side_n.scale = Vector2(1.0, 0.06)
+		tw.tween_property(side_n, "scale:y", 1.0, 0.58).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func _ack(ok: bool, verb: String, epoch: int, actor: String, code: String, msg: String) -> Dictionary:

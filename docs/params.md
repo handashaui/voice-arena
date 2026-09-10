@@ -181,16 +181,18 @@ The live 1280x720 room is a **code-drawn** dry-dirt valley (`game/valley_map.gd`
 No JPEG floor.
 Named markers are Node2D children; `state.payload.markers` reports `[x,y]`.
 Props ride `state.payload.objects[]`, not `entities`.
-Boulder is `e1`, still rule-driven in `game/world.gd`. Do not drive it with `runtime/trainer.py`.
-Headless keeps the boss idle unless `--boss-ai` or `VA_BOSS_AI=1` (so `tools/tune_check.py` can still park and cast as `e1`).
-A controller `action` that names `actor: e1` holds the AI for 60 s.
+Boulder is `e1`, a rule-driven rock turtle in `game/world.gd` `_tick_boss`. Do not drive it with `runtime/trainer.py`.
+Agent cannot command `e1`. A controller `action` that names `actor: e1` only holds the AI for 60 s so tune tools still work.
+Headless / pocket try / `--no-boss-ai` stay `e1.phase=idle` and do not enclose.
+`--boss-ai` or `VA_BOSS_AI=1` runs the earth loop.
+Headless proof: `python3 tools/test_turtle.py`.
 
 | Marker | pos | Role |
 | --- | --- | --- |
 | `pocket` | (220, 400) | Dead-end. `c1` spawn. Four `earth_wall`. |
 | `yard` | (520, 400) | Yard, center-left of the valley. |
 | `nest` | (980, 360) | Nest heart. `e1` spawn. |
-| `nest_rock` | (1060, 430) | Nest rock (visual + marker; charge-stun comes later). |
+| `nest_rock` | (1060, 430) | Nest rock. Marker plus `objects[]` row. A charge that hits it stuns. |
 | `lowland` | (480, 600) | Low ground, further down than pocket, no overlap. |
 | `boulder_zone` | (760, 220) | Falling-stone mark. |
 | `rim` | (640, 48) | Valley rim. |
@@ -213,11 +215,12 @@ States: `intact` / `gap` / `melted` / `smashed`.
 `flame_dash` that touches a wall sets `gap`.
 `magma_fall` wells pixel blobs from the feet and melts the near wall as bricks (no ColorRect slab).
 A `fireball` dies on an intact wall (spark burst) and does not pass through.
-Same object class as future combat walls.
+Same object class as combat enclose walls (`combat-wall-n/s/e/w`).
 Magma-cave `water-1` / `stalactite-1` / `hidden-1` / old covers are gone.
 Headless proof: `python3 tools/test_map.py` and `python3 tools/test_vfx.py`.
 In-engine skill clips (Godot Movie Maker, gitignored): `tools/record_skill.sh fireball`.
 `--kit-clip` hides HP/MP bars and the name plaque.
+Turtle clips: `tools/record_skill.sh turtle_wall` and `turtle_charge`.
 Tutorial cameras (`game/camera_director.gd`) do not follow the fox.
 
 | Recipe | Zoom | Position (FIXED_TOP_LEFT) | Duration | When |
@@ -232,19 +235,26 @@ The `desk` recipe is skipped in this slice (desktop snaps to `full_arena` so the
 
 | Field | Value | Why |
 | --- | --- | --- |
-| Boulder hp | 400 | Tank. Not a 1v1 fox. HUD for shield is a later PR. |
-| body radius | 36 px | Bigger than fox 24. |
-| charge speed | 260 px/s | Faster than fox 200, still voice-readable. 780 px spawn gap in 3.0 s. |
-| charge length | 3.2 s | Linear dash at the player pose captured at start. |
-| charge damage | 18 | One bite if the dash reaches Kitsu instead of cover. |
-| warmup | 0.6 s | After `growl`, then charge. |
-| fire shield | 5.0 s | Immune unless standing in `water-1`. |
-| stun window | 2.5 s | Vulnerable output after the shield. Then loop. |
-| cover / stalactite stun | 3.0 s | Self-stun on smashed cover, and on a dropped stalactite. |
+| Boulder hp | 400 | Tank. Not a 1v1 fox. |
+| body radius | 36 px | Bigger than fox 18 hit / 38 visual. |
+| charge speed | 260 px/s | Faster than fox 200, still voice-readable. |
+| charge length | 3.2 s | Straight earth dash at the pose captured at start. Dust via locomotion puff. |
+| charge damage | 18 | One bite if the dash reaches Kitsu instead of a wall. |
+| windup | 0.45 s | Telegraph (`e1.phase=windup`) before a move. |
+| combat enclose | 220×200 yard, 18 px cap | Four `earth_wall` around the prey. Same 3/4 faces as the pocket. Corners closed. |
+| swamp radius | 56 px | Ground object. Slows Kitsu to 0.45×. Shortens `flame_dash` to 0.4×. Turtle is already slow. Magma dries it. |
+| nest_rock radius | 48 px | Charge overlap stuns. |
+| falling stone | 72 px, 22 dmg | Smash at `boulder_zone` (or under the prey). Not a stalactite. |
+| shell | 2.4 s | Head in. Fireball scale 0.05. Magma ticks 8 hp/s. |
+| peek | 2.0 s | Head out. Punish window. Emits `boss_peek`. |
+| charge stun | 2.2 s | Hit an `earth_wall` or `nest_rock` while charging. |
 
-Cycle: growl → charge → (cover smash may stun 3 s) → fire shield → stun window → charge …
-`world_event` tokens: `growl`, `boss_charges`, `boss_stunned`, `boss_under_stalactite`, plus `object_changed` `smashed` / `wet` / `revealed` / `triggered`.
-`interact` is the only object verb. Headless map proof: `python3 tools/test_map.py`.
+`e1.phase` stays one of `idle` `windup` `charge` `shell` `peek` `stunned`.
+Cycle when AI is on: windup → enclose (`boss_walled`) → swamp → charge (`boss_charges`) → wall/rock stun (`boss_stunned`) or shell → peek (`boss_peek`) → falling stone (`boss_boulder`) → charge …
+World keeps ticking. No pause. No new va-bus verb.
+`world_event` tokens: `growl`, `boss_walled`, `boss_charges`, `boss_stunned`, `boss_peek`, `boss_boulder`, plus `object_changed`.
+`interact` is the only object verb.
+Headless turtle proof: `python3 tools/test_turtle.py`. Headless map proof: `python3 tools/test_map.py`.
 
 ## Kitsu talkback (controller)
 
@@ -256,7 +266,7 @@ Envelope `v` stays integer `1`.
 
 When 岩龟 Boulder is charging (`world_event` `boss_charges`, or `e1` in its charge phase) and Kitsu dodges (spoken 躲开 / 闪开, a `plan_when` dodge that now fires, or a `move` off the charge line): still send that `move`, and `speech` 「好怕……」.
 This is not fire-fear.
-Fire-fear still blocks walking into the fire shield and still whimpers 「火好烫」.
+Fire-fear is a fox flag in `runtime/fear.py`, not a turtle phase.
 Charge-scared is a line while sidestepping the dash.
 Applied in `runtime/scared.py`.
 Fox / Kitsu only.
@@ -293,7 +303,7 @@ Do not add a `range` verb.
 | Charge gate | `contracts/skills.json` `min_charge` → `game/world.gd` `_verb_cast` |
 | Projectile clash | `game/world.gd` `CLASH_RATIO` / `_tick_clashes`, `game/projectile.gd` |
 | Wire examples | `contracts/protocol.md` (must match this file) |
-| Valley map / pocket walls / Boulder | `game/valley_map.gd`, `game/world.gd` (`_spawn_valley_objects`, `_tick_boss`). Headless: `python3 tools/test_map.py`. |
+| Valley map / pocket walls / Boulder | `game/valley_map.gd`, `game/world.gd` (`_spawn_valley_objects`, `_tick_boss`). Headless: `python3 tools/test_map.py`, `python3 tools/test_turtle.py`. |
 | Pixel VFX / kit clips | `game/vfx.gd`. Burst / dash trail / magma / line / ward. Record: `tools/record_skill.sh fireball`. Headless: `python3 tools/test_vfx.py`. |
 | Tutorial cameras | `game/camera_director.gd`. Recipes `pocket_tight` / `pull_out` / `push_in` / `full_arena`. Record: `tools/record_skill.sh pull_out`. Headless: `python3 tools/test_cam.py`. |
 | Kitsu charge-scared | `runtime/scared.py`. Extra `speech` on dodge `move` while `boss_charges`. |
