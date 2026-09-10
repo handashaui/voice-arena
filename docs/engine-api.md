@@ -104,6 +104,12 @@ agent 不能指挥 `e1`。
 镜头不是动词。
 游戏按节拍放 `pocket_tight` / `pull_out` / `push_in` / `full_arena` / `desk`。
 训练师也不是动词，只跟节拍走标记点。
+屏幕上的人是 `game/trainer.gd`（像素、nearest-neighbor，体型和缩小后的 Kitsu 一样约 38 px）。
+测试和 kit clip 用 `--beat=meet` 或 `world.play_beat` 切拍。
+普通 kit clip 会把训练师藏起来，火球镜头才干净。
+头测：`python3 tools/test_trainer.py`。
+录像：`tools/record_skill.sh trainer_enter`。
+不要绑定 `e1`。不要把 `runtime/trainer.py` 当成这个人。
 
 `scene=desktop` 只允许 `home` 拍。
 
@@ -128,5 +134,6 @@ agent 不能指挥 `e1`。
 
 缺一条就算引擎没做完。
 岩龟 FSM 这一片的头测是 `python3 tools/test_turtle.py`（`--no-boss-ai` 不醒，`--boss-ai` 走出围墙/冲锋/晕/探头/落石/沼泽）。
+屏幕训练师这一片的头测是 `python3 tools/test_trainer.py`（`--beat=meet|exit1|fail`，无新动词）。
 `tools/test_engine.py` 仍是后面整关的完成门，这一片不要先写它。
 现有 `tools/test_cave.py` 岩浆洞断言要换成山谷，不要两套关卡测试互相打架。
