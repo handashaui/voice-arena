@@ -23,7 +23,7 @@ Cave <-> desktop is one wire verb: `scene`. Never a family of `enter` / `leave`.
 
 Envelope `v` stays integer `1`.
 Receivers still reject any other `v`.
-The additive surface on that same integer is documented as **v1.1**: `state.payload.objects[]`, `type: "world_event"`, `interact`, `scene`, `state.payload.scene`, `state.payload.cam`, `state.payload.beat`, `state.payload.trainer`, controller-only `combine` / `files`, fox fire-fear, Kitsu charge-scared, fireball willing range, `match_over`, and companion memory.
+The additive surface on that same integer is documented as **v1.1**: `state.payload.objects[]`, `type: "world_event"`, `interact`, `scene`, `state.payload.scene`, `state.payload.cam`, `state.payload.beat`, `state.payload.trainer`, optional `hello.payload.beat` (calls `play_beat`; not a verb), `objects[]` `kind: "file"`, `scene=desktop` only on beat `home`, try-beat min `fireball` / `flame_dash` and rejected magma/line/full-power overrides, controller-only `combine` / `files`, fox fire-fear, Kitsu charge-scared, fireball willing range, `match_over`, and companion memory.
 Unknown fields stay ignored, so a receiver that does not yet read these still accepts the rest of the envelope.
 Do not bump `v` for this surface.
 
@@ -170,6 +170,7 @@ Rules:
 - If `actor` is omitted, game binds the first unbound creature.
 - If `actor` is unknown or already bound to a live connection, `error` with `code: "bind_failed"`.
 - `persona` is optional. Default `"fox"`. The game loads that row from `personas.json` and applies `stats` / `locomotion` / `skills` to the bound actor.
+- `beat` is optional. If set to a tutorial beat id (`meet` `try` `exit1` … `home`), the game runs `play_beat`. Beats stay scene service; this is not a new `type` or verb.
 - `hello_ok` echoes `persona` and may include `personas` (id list the game loaded).
 - Unknown `persona` id → `error` with `code: "unknown_persona"`. The game does not bind.
 - Until `hello_ok`, the game ignores `action` / `speech`.
@@ -371,6 +372,7 @@ Do not put smashable cover, water, drop triggers, or hidden items in `entities`.
 | `swamp` | Ground mud. Slows Kitsu. Magma can set `dry`. |
 | `nest_rock` | Nest boulder. A turtle charge that overlaps it stuns. |
 | `boulder` | Falling-stone patch (`boulder_zone`). |
+| `file` | Desktop file icon (`notes.txt`, `letter.txt`). Visible on `scene=desktop`. Interact `intent` bite/grab. |
 
 Object `state` is a short string the game sets.
 Conventional values: `idle`, `intact`, `smashed`, `hidden`, `revealed`, `wet`, `triggered`, `dry`.
@@ -828,6 +830,7 @@ Do not add `enter` or `leave`.
 | `dest` | string | no | File name / folder for the desk icon. Presentation only. |
 
 Unknown `scene` → `bad_args`.
+`scene: "desktop"` is rejected with `busy` unless `state.payload.beat` is `home`.
 `scene` is allowed while stunned (it is not a combat verb).
 The game reports the live room on every `state` as `payload.scene` (`cave` default).
 Unknown receivers ignore the field.

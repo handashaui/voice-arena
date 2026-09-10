@@ -435,17 +435,28 @@ func _apply_beat_world(n: String) -> void:
 				var st := str(objects["pocket-wall-e"].get("state", "intact"))
 				if st == "intact":
 					_set_earth_wall_state(objects["pocket-wall-e"], "melted")
-		"fight1", "fight2", "pact":
+		"fight1":
+			play_cam("full_arena")
+			_boss_ai = true
+			if _boss_phase == "idle":
+				_boss_arm()
+		"fight2":
+			play_cam("full_arena")
+			_boss_ai = false
+			_drop_turtle()
+		"pact":
 			play_cam("full_arena")
 		"fail":
-			if scene_id != SCENE_CAVE:
-				_apply_scene(SCENE_CAVE)
+			_boss_ai = false
+			_idle_boss()
+			_clear_combat_walls()
+			_place_c1_pocket()
 			_restore_earth_walls()
 		"teach":
 			play_cam("pocket_tight")
 		"home":
-			if scene_id != SCENE_CAVE:
-				_apply_scene(SCENE_CAVE)
+			_boss_ai = false
+			_idle_boss()
 			play_cam("full_arena")
 		_:
 			pass
@@ -983,7 +994,14 @@ func _verb_cast(c, p: Dictionary, epoch: int) -> Dictionary:
 		return _ack(false, "cast", epoch, c.eid, "unknown_skill", "unknown skill %s" % skill)
 	if not c.knows(skill):
 		return _ack(false, "cast", epoch, c.eid, "not_learned", "persona %s has not learned %s" % [c.persona, skill])
+	_normalize_cast_aim(p)
+	if _beat == "try":
+		var gate := _try_cast_gate(skill, p)
+		if not bool(gate.get("ok", true)):
+			return _ack(false, "cast", epoch, c.eid, str(gate.get("code", "busy")), str(gate.get("msg", "try beat")))
 	var desc := _merge_proj(skills[skill], p.get("proj", {}))
+	if _beat == "try" and (skill == "fireball" or skill == "flame_dash"):
+		_clamp_try_min(skills[skill], desc)
 	if float(c.cd.get(skill, 0.0)) > 0.0:
 		return _ack(false, "cast", epoch, c.eid, "on_cooldown", "cd %s %s" % [skill, c.cd[skill]])
 	var mp_cost := float(desc.get("mp_cost", 10))
@@ -1217,6 +1235,45 @@ func _melee_from_dash(c) -> void:
 	_spawn_melee(c.dash_skill(), c, c.position + c.facing * ORIGIN_OFFSET, c.facing, m)
 
 
+func _normalize_cast_aim(p: Dictionary) -> void:
+	if p.has("aim") and typeof(p["aim"]) == TYPE_DICTIONARY:
+		return
+	if p.has("tx") and p.has("ty") and _is_num(p["tx"]) and _is_num(p["ty"]):
+		p["aim"] = {"x": p["tx"], "y": p["ty"]}
+		return
+	if p.has("dx") and p.has("dy") and _is_num(p["dx"]) and _is_num(p["dy"]):
+		p["aim"] = {"dx": p["dx"], "dy": p["dy"]}
+
+
+func _try_cast_gate(skill: String, p: Dictionary) -> Dictionary:
+	if skill == "magma_fall" or skill == "fire_line":
+		return {"ok": false, "code": "busy", "msg": "try beat rejects magma/line"}
+	if skill == "fireball" or skill == "flame_dash":
+		if _cast_oversize(skills[skill], p.get("proj", {})):
+			return {"ok": false, "code": "bad_args", "msg": "try beat rejects full-power override"}
+	return {"ok": true}
+
+
+func _cast_oversize(catalog, override) -> bool:
+	if typeof(override) != TYPE_DICTIONARY or typeof(catalog) != TYPE_DICTIONARY:
+		return false
+	for k in ["damage", "radius", "speed", "lifetime", "windup"]:
+		if not override.has(k) or not _is_num(override[k]):
+			continue
+		var cap := float(catalog.get(k, PROJ_DEFAULTS.get(k, 0.0)))
+		if float(override[k]) > cap + 0.001:
+			return true
+	return false
+
+
+func _clamp_try_min(catalog, desc: Dictionary) -> void:
+	if typeof(catalog) != TYPE_DICTIONARY:
+		return
+	for k in ["damage", "radius", "speed", "lifetime"]:
+		if catalog.has(k):
+			desc[k] = minf(float(desc.get(k, catalog[k])), float(catalog[k]))
+
+
 func _merge_proj(catalog, override) -> Dictionary:
 	var desc := PROJ_DEFAULTS.duplicate(true)
 	if typeof(catalog) == TYPE_DICTIONARY:
@@ -1418,6 +1475,8 @@ func _verb_scene(c, p: Dictionary, epoch: int) -> Dictionary:
 		dest = scene_id
 	if dest != SCENE_CAVE and dest != SCENE_DESKTOP:
 		return _ack(false, "scene", epoch, c.eid, "bad_args", "scene must be cave or desktop")
+	if dest == SCENE_DESKTOP and _beat != "home":
+		return _ack(false, "scene", epoch, c.eid, "busy", "desktop only on home beat")
 	if dest != scene_id:
 		_apply_scene(dest)
 	if dest == SCENE_DESKTOP:
@@ -1483,6 +1542,18 @@ func _apply_scene(dest: String) -> void:
 	_tick_object_visuals()
 
 
+func _bite_file(actor, obj: Dictionary, intent: String) -> void:
+	if actor != null and actor.has_method("play_grab"):
+		actor.play_grab()
+	obj["state"] = "held"
+	var src := str(obj.get("id", "notes.txt"))
+	var dest := "outbox/" + src.get_file()
+	if intent == "move" or intent == "grab" or intent == "bite":
+		_nudge_desk_file(src, dest)
+	var pos: Vector2 = obj.get("pos", DESK_NOTES_POS)
+	emit_world_event("object_changed", "held", {"object": src, "pos": [pos.x, pos.y]})
+
+
 func _nudge_desk_file(src: String, dest: String) -> void:
 	if _desk_files_root == null or not _desk_files_root.visible:
 		return
@@ -1502,6 +1573,9 @@ func _nudge_desk_file(src: String, dest: String) -> void:
 		target = DESK_LETTER_POS
 	n.position = target
 	n.z_index = int(target.y)
+	if objects.has(key):
+		objects[key]["pos"] = target
+		objects[key]["state"] = "held"
 	for child in n.get_children():
 		if child is Label and dest != "":
 			(child as Label).text = dest.get_file()
@@ -1584,11 +1658,24 @@ func _spawn_desk_file(fname: String, pos: Vector2) -> void:
 	n.add_child(lab)
 	_desk_files_root.add_child(n)
 	_desk_files[fname] = n
+	_register_object({
+		"id": fname,
+		"kind": "file",
+		"role": "file",
+		"pos": pos,
+		"radius": 28.0,
+		"state": "idle",
+		"visible": false,
+		"node": n,
+	})
 
 
-func _apply_interact(_actor, obj: Dictionary, intent: String) -> void:
+func _apply_interact(actor, obj: Dictionary, intent: String) -> void:
 	var kind := str(obj.get("kind", ""))
 	var oid := str(obj.get("id", ""))
+	if kind == "file" or (intent in ["bite", "grab"] and kind == "file"):
+		_bite_file(actor, obj, intent)
+		return
 	if kind == "hidden" or intent == "look":
 		if oid == "hidden-1" or kind == "hidden":
 			_reveal_object(obj)
@@ -1735,7 +1822,6 @@ func _boulder_tex() -> Texture2D:
 
 
 func _spawn_valley_objects() -> void:
-	_object_order = []
 	for spec in _ValleyMapGD.POCKET_WALLS:
 		_register_earth_wall(spec)
 	_register_object({
@@ -1781,7 +1867,8 @@ func _register_object(o: Dictionary) -> void:
 		return
 	if objects.has(oid):
 		return
-	o["node"] = _make_object_node(o)
+	if not o.has("node") or o["node"] == null:
+		o["node"] = _make_object_node(o)
 	objects[oid] = o
 	_object_order.append(oid)
 
@@ -1850,6 +1937,11 @@ func _tick_object_visuals() -> void:
 		var node: Node2D = o.get("node")
 		if node == null:
 			continue
+		var kind := str(o.get("kind", ""))
+		if kind == "file":
+			o["visible"] = desk
+			node.visible = desk
+			continue
 		if desk:
 			node.visible = false
 			continue
@@ -1917,6 +2009,58 @@ func _in_swamp(c) -> bool:
 		if _overlaps_object(c, o):
 			return true
 	return false
+
+
+func _idle_boss() -> void:
+	_boss_phase = "idle"
+	_boss_phase_left = 0.0
+	_boss_next = ""
+	var boss = creatures.get(BOSS_ID)
+	if boss == null or boss.cstate == "dead":
+		return
+	if boss.is_dashing():
+		boss.finish_dash(false)
+	boss.apply_stop()
+	boss.hit_scale = 1.0
+	boss.in_shell = false
+	boss.ignore_hits = false
+	boss.visible = scene_id != SCENE_DESKTOP
+
+
+func _drop_turtle() -> void:
+	var boss = creatures.get(BOSS_ID)
+	if boss == null or boss.cstate == "dead":
+		return
+	_idle_boss()
+	boss.hit_scale = 1.0
+	boss.in_shell = false
+	boss.ignore_hits = false
+	boss.apply_damage(float(boss.hp_max) + 1.0)
+
+
+func _place_c1_pocket() -> void:
+	var c1 = creatures.get("c1")
+	if c1 == null or c1.cstate == "dead":
+		return
+	c1.apply_stop()
+	c1.position = _ValleyMapGD.MARKERS["pocket"]
+	_cave_pos = c1.position
+	_have_cave_pos = true
+
+
+func _clear_combat_walls() -> void:
+	var drop: Array = []
+	for oid in objects.keys():
+		if str(oid).begins_with("combat-wall-"):
+			drop.append(oid)
+	for oid in drop:
+		var o: Dictionary = objects[oid]
+		var node: Node = o.get("node")
+		if node:
+			node.queue_free()
+		objects.erase(oid)
+		_object_order.erase(oid)
+	_boss_enclosed = false
 
 
 func _boss_arm() -> void:

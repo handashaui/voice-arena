@@ -112,6 +112,10 @@ agent 不能指挥 `e1`。
 不要绑定 `e1`。不要把 `runtime/trainer.py` 当成这个人。
 
 `scene=desktop` 只允许 `home` 拍。
+桌面文件是 `objects[]` 里 `kind=file` 的行（`notes.txt` / `letter.txt`）。
+咬文件用现有 `interact`（`intent` bite/grab），不要新动词。
+`fight2` 拍龟倒。
+切拍用 `--beat=`、`play_beat`，或 `hello.payload.beat`（仍不是动词）。
 
 ## 测试（引擎完成门）
 
@@ -135,5 +139,5 @@ agent 不能指挥 `e1`。
 缺一条就算引擎没做完。
 岩龟 FSM 这一片的头测是 `python3 tools/test_turtle.py`（`--no-boss-ai` 不醒，`--boss-ai` 走出围墙/冲锋/晕/探头/落石/沼泽）。
 屏幕训练师这一片的头测是 `python3 tools/test_trainer.py`（`--beat=meet|exit1|fail`，无新动词）。
-`tools/test_engine.py` 仍是后面整关的完成门，这一片不要先写它。
+整关完成门是 `python3 tools/test_engine.py`（`tools/kit_script.json`）。
 现有 `tools/test_cave.py` 岩浆洞断言要换成山谷，不要两套关卡测试互相打架。
