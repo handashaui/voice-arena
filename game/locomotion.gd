@@ -10,7 +10,7 @@ const IDLE_BREATH_HZ := 0.65
 const ANTICIPATE_SECS := 0.09
 const SETTLE_SECS := 0.12
 const BOB_PX := 3.5
-const SHADOW_Y := 22.0
+const SHADOW_Y := 15.0
 
 var clip := "idle"
 var frame_index := 0
@@ -21,7 +21,7 @@ var _dust: CPUParticles2D
 var _clips: Dictionary = {}
 var _chroma: ShaderMaterial
 var _native_right := true
-var _body_px := 56.0
+var _body_px := 38.0
 var _gait := 0.0
 var _breath := 0.0
 var _anticipate := 0.0
@@ -38,6 +38,8 @@ func configure(chroma: ShaderMaterial, native_right: bool, body_px: float) -> vo
 	_chroma = chroma
 	_native_right = native_right
 	_body_px = body_px
+	if is_instance_valid(_shadow):
+		_shadow.position = Vector2(0.0, _foot_y())
 
 
 func set_clips(p_tex: Dictionary) -> void:
@@ -73,7 +75,7 @@ func _ready() -> void:
 	_shadow.texture = _make_shadow_tex()
 	_shadow.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_shadow.centered = true
-	_shadow.position = Vector2(0.0, SHADOW_Y)
+	_shadow.position = Vector2(0.0, _foot_y())
 	_shadow.z_index = -1
 	add_child(_shadow)
 
@@ -102,7 +104,7 @@ func _ready() -> void:
 	_dust.scale_amount_max = 2.0
 	_dust.color = Color(0.7, 0.6, 0.45, 0.85)
 	_dust.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_dust.position = Vector2(0.0, SHADOW_Y - 2.0)
+	_dust.position = Vector2(0.0, _foot_y() - 2.0)
 	_dust.z_index = 1
 	add_child(_dust)
 	_ember = PixelVfx.ember_trail(self)
@@ -285,12 +287,18 @@ func _update_deform(walking: bool, cstate: String, _spd: float, hopping: bool = 
 	if _shadow:
 		var air := clampf(_lift, 0.0, 1.0)
 		var ss := 1.0 - 0.35 * air
-		_shadow.scale = Vector2(1.55 * ss, 0.55 * ss)
+		_shadow.scale = Vector2(1.15 * ss, 0.42 * ss)
 		_shadow.modulate = Color(0.03, 0.03, 0.05, 0.28 + 0.22 * (1.0 - air))
 		_shadow.visible = true
 		if cstate == "dead":
 			_shadow.modulate.a *= 0.45
 			_shadow.scale *= 1.15
+
+
+func _foot_y() -> float:
+	if _body_px <= 0.0:
+		return SHADOW_Y
+	return _body_px * 0.40
 
 
 func puff() -> void:
@@ -308,7 +316,7 @@ func set_fire_trail(on: bool) -> void:
 func _puff() -> void:
 	if not is_instance_valid(_dust):
 		return
-	_dust.position = Vector2(8.0 if _flip else -8.0, SHADOW_Y - 2.0)
+	_dust.position = Vector2(6.0 if _flip else -6.0, _foot_y() - 2.0)
 	_dust.restart()
 
 

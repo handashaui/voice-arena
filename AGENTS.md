@@ -19,8 +19,11 @@ Arena props ride `state.payload.objects[]` (`kind` in `water|trigger|hidden|eart
 The live room is a code-drawn dry-dirt valley (`game/valley_map.gd`), not `layout-f-bowl.jpg`.
 Named markers: `pocket` `yard` `nest` `nest_rock` `lowland` `boulder_zone` `rim` (pixels in `docs/params.md`); `state.payload.markers` reports them.
 Pocket spawns four `kind=earth_wall` (`pocket-wall-n/s/e/w`, `intact`) that fully enclose the pit (N/S 176×18, W/E 18×166, corners overlap, collision on).
-`magma_fall` melts the near wall; `flame_dash` that touches a wall sets `gap`; a `fireball` dies on an intact wall (pixel spark burst) and does not pass through.
-In-engine kit clips: `tools/record_skill.sh fireball` (Godot Movie Maker → `out/kit-fireball.avi`, gitignored). Do not drop image-model GIFs into `docs/design/tutorial/`.
+Visuals are a 3/4 box: brick cap + south face `WALL_FACE_S` 48 px (band 40-56); north face is thin; east/west get a side face. Rise tween grows face height.
+Kitsu visual `BODY_PX` 38 (hit radius 18) so she reads as a creature in the cell.
+`magma_fall` wells pixel blobs/particles from the feet and melts the near wall as bricks; do not use a ColorRect slab.
+`flame_dash` that touches a wall sets `gap`; a `fireball` dies on an intact wall (pixel spark burst) and does not pass through.
+In-engine kit clips: `tools/record_skill.sh fireball` (Godot Movie Maker → `out/kit-fireball.avi`, gitignored). `--kit-clip` hides HP/MP bars and the name plaque. Do not drop image-model GIFs into `docs/design/tutorial/`.
 Headless VFX proof: `python3 tools/test_vfx.py`.
 Magma-cave `water-1` / `stalactite-1` / `hidden-1` / old covers are gone.
 `c1` spawns in `pocket` (220, 400); `e1` idles at `nest` (980, 360). Headless proof: `python3 tools/test_map.py`.

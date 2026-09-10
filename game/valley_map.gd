@@ -14,6 +14,12 @@ const MARKERS := {
 }
 # Four pocket walls. N/S span the full outer width, W/E the full outer height,
 # so every corner is an 18x18 overlap. No walk-out gap.
+# Collision stays the 18 px cap; visuals are a 3/4 box (cap + south face).
+const WALL_CAP_PX := 18.0
+const WALL_FACE_S := 48.0
+const WALL_FACE_N := 10.0
+const WALL_FACE_END := 48.0
+const WALL_SIDE_PX := 12.0
 const POCKET_WALLS := [
 	{"id": "pocket-wall-n", "pos": Vector2(220, 326), "size": Vector2(176, 18)},
 	{"id": "pocket-wall-s", "pos": Vector2(220, 474), "size": Vector2(176, 18)},
