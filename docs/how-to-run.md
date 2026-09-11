@@ -33,6 +33,19 @@ Dry check of the two-process contract (no window, no mic):
 tools/play.sh --check
 ```
 
+## Tutorial
+
+One Godot window. No mic, no agent, no ASR, no LLM, no TTS.
+Skips the poster and C-ring select.
+Opens on the pocket and plays `game/tutorial_main.gd`.
+Silence is expected.
+
+```
+tools/run_tutorial.sh
+```
+
+Do not use `tools/play.sh` or `tools/run.py` for this path.
+
 Inject one spoken line without the mic (still needs the game window):
 
 ```

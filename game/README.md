@@ -21,6 +21,12 @@ Windowed websocket (default, `ws://127.0.0.1:9080`):
 tools/run_game.sh
 ```
 
+In-engine tutorial (Godot window only, skip poster, no voice):
+
+```
+tools/run_tutorial.sh
+```
+
 Headless stdio (NDJSON on stdout, logs on stderr):
 
 ```

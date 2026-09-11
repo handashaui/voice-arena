@@ -80,6 +80,7 @@ var show_shield := false
 var hit_scale := 1.0
 var in_shell := false
 var speed_scale := 1.0
+var _script_down := false
 
 
 func setup(p_id: String, p_team: int, p_pos: Vector2, p_facing: Vector2, p_tex: Dictionary, p_faces_right: bool, p_arena: Vector2, chroma: ShaderMaterial, p_radius: float = BODY_RADIUS) -> void:
@@ -295,6 +296,10 @@ func _physics_process(delta: float) -> void:
 	match cstate:
 		"dead":
 			velocity = Vector2.ZERO
+			if _script_down:
+				_stun_left -= delta
+				if _stun_left <= 0.0:
+					clear_down()
 		"stunned":
 			velocity = _knockback
 			move_and_slide()
@@ -536,6 +541,41 @@ func apply_damage(dmg: float) -> void:
 	hp = maxf(0.0, hp - dmg)
 	if hp <= 0.0:
 		_die()
+
+
+func apply_down(secs: float = 1.4) -> void:
+	if is_dashing():
+		finish_dash(false)
+	_clear_move()
+	_script_down = true
+	_stun_left = maxf(0.2, secs)
+	hp = maxf(1.0, hp)
+	cstate = "dead"
+	velocity = Vector2.ZERO
+	_refresh_visuals()
+
+
+func clear_down() -> void:
+	if not _script_down and not (cstate == "dead" and hp > 0.0):
+		return
+	_script_down = false
+	_stun_left = 0.0
+	if cstate == "dead" and hp > 0.0:
+		cstate = "idle"
+	_refresh_visuals()
+
+
+func force_idle() -> void:
+	if cstate == "dead" and hp <= 0.0:
+		return
+	clear_down()
+	if is_dashing():
+		finish_dash(false)
+	_stun_left = 0.0
+	_cast_left = 0.0
+	if cstate == "stunned" or cstate == "casting":
+		cstate = "idle"
+	_refresh_visuals()
 
 
 func apply_stun(secs: float) -> void:

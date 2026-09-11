@@ -141,3 +141,12 @@ agent 不能指挥 `e1`。
 屏幕训练师这一片的头测是 `python3 tools/test_trainer.py`（`--beat=meet|exit1|fail`，无新动词）。
 整关完成门是 `python3 tools/test_engine.py`（`tools/kit_script.json`）。
 现有 `tools/test_cave.py` 岩浆洞断言要换成山谷，不要两套关卡测试互相打架。
+
+## 演示（无麦）
+
+窗口自己演完教程：`tools/run_tutorial.sh`。
+`--skip-boot --tutorial`，开在死角，跑 `game/tutorial_main.gd`。
+技能和运动是 `game/tutorial_api.gd` 里对现有 VFX / 镜头 / 土墙 / 岩龟 FSM 的薄封装。
+`tutorial_main()` 是一个长函数，分段注释，不要再包 `meet()` / `try()` / `exit1()`。
+听不到声音是对的。
+`python3 tools/test_engine.py` 仍是无窗口协议清单，不当演示。
