@@ -58,6 +58,7 @@ TTS plays on the same duplex stream as capture: mute/ignore mic frames while pla
 
 Captain play command is `tools/play.sh` (Godot window + voice controller).
 The Godot window has no mic; speech lives in the Python controller (`tools/run.py --bus ws`).
+Engine tutorial (no mic, no agent): `tools/run_tutorial.sh` skips boot and runs `game/tutorial_main.gd`.
 Details: `docs/how-to-run.md`.
 `tools/run_game.sh` / `tools/run.py` are internals.
 `environment.yml` creates the Python 3.12 `voice-arena` conda env; launchers prefer an activated non-base conda env. `tools/setup.sh` remains the `.venv` fallback (system `/usr/bin/python3` is 3.9).
@@ -90,6 +91,7 @@ Prompt: `runtime/trainer_prompt.md`. Battle JSONL: `data/battles/*.jsonl`, schem
 
 Pin **Godot 4.7.2-stable** (standard GDScript build, not .NET).
 Project lives in `game/`. Launch (internal) with `tools/run_game.sh` (`--bus=stdio` or `--bus=ws`).
+Engine tutorial (no mic, no agent): `tools/run_tutorial.sh` skips boot and runs `game/tutorial_main.gd`. Skills/motion are `game/tutorial_api.gd` over existing VFX, camera, earth walls, and turtle FSM. Do not wrap that script in beat-named functions. Headless: `python3 tools/test_tutorial.py`.
 Hand-drive the bus without the voice lane: `python3 tools/bus_drive.py stdio` or `python3 tools/bus_drive.py ws --spawn`.
 The game reads `contracts/skills.json` from the repo root at runtime.
 Creature presentation (walk cycle, idle breath, contact shadow) is `game/locomotion.gd`; it does not change va-bus. Headless clip test: `tools/test_locomotion.sh`.

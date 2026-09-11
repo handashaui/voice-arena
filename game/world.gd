@@ -39,7 +39,9 @@ const _ValleyMapGD := preload("res://valley_map.gd")
 const _VfxGD := preload("res://vfx.gd")
 const _CamGD := preload("res://camera_director.gd")
 const _TrainerGD := preload("res://trainer.gd")
+const _TutorialMainGD := preload("res://tutorial_main.gd")
 const BEATS := ["meet", "try", "exit1", "fight1", "fail", "teach", "exit2", "fight2", "pact", "home"]
+const TUTORIAL_KIT := ["fireball", "flame_dash", "magma_fall", "fire_line", "flame_bite", "heat_ward"]
 const TRAINER_OUTSIDE := Vector2(360, 400)
 const TRAINER_NEAR_POCKET := Vector2(348, 400)
 const TRAINER_PARK := Vector2(1240, 680)
@@ -108,6 +110,9 @@ var _trainer = null
 var _beat := ""
 var _cli_beat := ""
 var _trainer_parked := false
+var _tutorial := false
+var _subtitle: Label = null
+var _tutorial_node: Node = null
 
 
 func _ready() -> void:
@@ -125,18 +130,22 @@ func _ready() -> void:
 	_parse_kit_clip()
 	_parse_cam_test()
 	_parse_beat()
+	_parse_tutorial()
 	_spawn_creatures()
 	_spawn_trainer()
 	_spawn_valley_objects()
 	bus = $Bus
 	bus.start(self)
 	_build_hud()
+	_build_subtitle()
 	_maybe_boot()
 	if _loco_demo:
 		_park_trainer()
 		_start_loco_demo()
 	elif _kit_clip != "":
 		_start_kit_clip()
+	elif _tutorial:
+		_start_tutorial()
 	else:
 		play_beat(_cli_beat if _cli_beat != "" else "meet")
 
@@ -287,7 +296,7 @@ func _want_boot() -> bool:
 		return false
 	for a in OS.get_cmdline_user_args():
 		var s := str(a)
-		if s == "--skip-boot" or s == "--loco-demo" or s == "--cam-test" or s.begins_with("--kit-clip") or s.begins_with("--beat"):
+		if s == "--skip-boot" or s == "--loco-demo" or s == "--cam-test" or s == "--tutorial" or s.begins_with("--kit-clip") or s.begins_with("--beat"):
 			return false
 	return true
 
@@ -410,6 +419,58 @@ func _parse_beat() -> void:
 		i += 1
 	if _cli_beat != "" and not BEATS.has(_cli_beat):
 		_cli_beat = "meet"
+
+
+func _parse_tutorial() -> void:
+	for a in OS.get_cmdline_user_args():
+		var s := str(a)
+		if s == "--tutorial" or s.begins_with("--tutorial="):
+			_tutorial = true
+	if str(OS.get_environment("VA_TUTORIAL")).to_lower() in ["1", "true", "yes", "on"]:
+		_tutorial = true
+
+
+func _start_tutorial() -> void:
+	_tutorial = true
+	_boss_ai = false
+	match_live = true
+	_any_bound = true
+	_growled = true
+	_player_persona = DEFAULT_PERSONA
+	bind_persona("c1", DEFAULT_PERSONA)
+	var c1 = creatures.get("c1")
+	if c1:
+		c1.learned = TUTORIAL_KIT.duplicate()
+		c1.hp = c1.hp_max
+		c1.mp = c1.mp_max
+		c1.facing = Vector2.RIGHT
+		c1.apply_stop()
+		if c1.has_method("set_display_name"):
+			c1.set_display_name("Kitsu")
+	tutorial_sleep_turtle()
+	tutorial_trainer_outside()
+	play_cam("pocket_tight")
+	if _hud:
+		_hud.visible = false
+	_tutorial_node = _TutorialMainGD.new()
+	_tutorial_node.name = "TutorialMain"
+	add_child(_tutorial_node)
+	if _tutorial_node.has_method("boot"):
+		_tutorial_node.boot(self)
+	printerr("va-bus: tutorial_main start")
+	call_deferred("_kick_tutorial")
+
+
+func _kick_tutorial() -> void:
+	if _tutorial_node == null or not _tutorial_node.has_method("tutorial_main"):
+		return
+	var until: int = Time.get_ticks_msec() + 350
+	while Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	await _tutorial_node.tutorial_main()
+	printerr("va-bus: tutorial_main done")
+	if DisplayServer.get_name() == "headless":
+		get_tree().quit(0)
 
 
 func play_beat(name: String) -> void:
@@ -827,6 +888,34 @@ func _build_hud() -> void:
 	_hud.add_theme_constant_override("outline_size", 4)
 	layer.add_child(_hud)
 	_hud.text = "va-bus v1"
+
+
+func _build_subtitle() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "SubtitleLayer"
+	layer.layer = 28
+	add_child(layer)
+	_subtitle = Label.new()
+	_subtitle.name = "Subtitle"
+	_subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_subtitle.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_subtitle.position = Vector2(120, 608)
+	_subtitle.size = Vector2(1040, 88)
+	_subtitle.add_theme_font_size_override("font_size", 26)
+	_subtitle.add_theme_color_override("font_color", Color(0.96, 0.90, 0.78))
+	_subtitle.add_theme_color_override("font_outline_color", Color(0.05, 0.04, 0.06))
+	_subtitle.add_theme_constant_override("outline_size", 8)
+	_subtitle.visible = false
+	layer.add_child(_subtitle)
+
+
+func show_subtitle(text: String) -> void:
+	if _subtitle == null:
+		return
+	var t := text.strip_edges()
+	_subtitle.text = t
+	_subtitle.visible = t != ""
 
 
 func set_hud(text: String) -> void:
@@ -1751,6 +1840,8 @@ func on_controller_bound(_actor: String) -> void:
 
 
 func _try_open_match_cues() -> void:
+	if _tutorial:
+		return
 	if _growled or not match_live or not _any_bound:
 		return
 	_growled = true
@@ -2082,6 +2173,7 @@ func _tick_boss(delta: float) -> void:
 		_boss_hold -= delta
 		return
 	if not _boss_ai or not match_live:
+		_tick_boss_scripted(delta, boss)
 		return
 	if not _any_bound:
 		return
@@ -2147,8 +2239,32 @@ func _boss_fire_next() -> void:
 		_boss_start_charge()
 
 
+func _tick_boss_scripted(delta: float, boss) -> void:
+	if boss == null or boss.cstate == "dead":
+		return
+	if _boss_phase == "stunned":
+		_boss_phase_left -= delta
+		if boss.cstate != "stunned" or _boss_phase_left <= 0.0:
+			_boss_enter_shell()
+		return
+	if _boss_phase == "charge":
+		if not boss.is_dashing():
+			_boss_enter_shell()
+		return
+	_boss_phase_left -= delta
+	if _boss_phase_left > 0.0:
+		return
+	if _boss_phase == "shell":
+		_boss_enter_peek()
+	elif _boss_phase == "peek":
+		_idle_boss()
+
+
 func _boss_enclose() -> void:
 	if _boss_enclosed:
+		for oid in objects.keys():
+			if str(oid).begins_with("combat-wall-"):
+				_rise_earth_wall_node(objects[oid].get("node"))
 		return
 	var prey = creatures.get("c1")
 	var center: Vector2 = prey.position if prey else _ValleyMapGD.MARKERS["yard"]
@@ -2458,7 +2574,7 @@ func _set_earth_wall_state(obj: Dictionary, state: String) -> void:
 	var pos: Vector2 = obj["pos"]
 	emit_world_event("object_changed", state, {"object": str(obj["id"]), "pos": [pos.x, pos.y]})
 	if str(obj.get("id", "")) == "pocket-wall-e" and state in ["melted", "gap"]:
-		if _cam and str(_cam.get("recipe")) == "pocket_tight":
+		if not _tutorial and _cam and str(_cam.get("recipe")) == "pocket_tight":
 			play_cam("pull_out")
 
 
@@ -2601,3 +2717,170 @@ func _as_int(v) -> int:
 	if v is float:
 		return int(v)
 	return 0
+
+
+func tutorial_sleep_turtle() -> void:
+	_boss_ai = false
+	_idle_boss()
+	_clear_combat_walls()
+	var e1 = creatures.get(BOSS_ID)
+	if e1 == null or e1.cstate == "dead":
+		return
+	e1.position = _ValleyMapGD.MARKERS["nest"]
+	e1.facing = Vector2.LEFT
+	e1.apply_stop()
+	e1.visible = scene_id != SCENE_DESKTOP
+	e1.hp = e1.hp_max
+	e1.hit_scale = 1.0
+	e1.in_shell = false
+	e1.ignore_hits = false
+
+
+func tutorial_enclose() -> void:
+	_boss_ai = false
+	_boss_enclose()
+
+
+func tutorial_swamp(point: Vector2) -> void:
+	_boss_ai = false
+	var at: Vector2 = point
+	if at.length() <= 0.0001:
+		at = _ValleyMapGD.MARKERS["lowland"]
+	if objects.has("swamp-1"):
+		objects["swamp-1"]["pos"] = at
+		objects["swamp-1"]["state"] = "idle"
+		var node: Node2D = objects["swamp-1"].get("node")
+		if node:
+			node.position = at
+			node.visible = true
+		return
+	_register_object({
+		"id": "swamp-1",
+		"kind": "swamp",
+		"role": "swamp",
+		"pos": at,
+		"radius": SWAMP_RADIUS,
+		"state": "idle",
+		"visible": true,
+	})
+	emit_world_event("object_changed", "wet", {"object": "swamp-1", "pos": [at.x, at.y]})
+
+
+func tutorial_charge(dir_or_point: Vector2) -> void:
+	_boss_ai = false
+	var boss = creatures.get(BOSS_ID)
+	var prey = creatures.get("c1")
+	if boss == null or boss.cstate == "dead":
+		return
+	var target := dir_or_point
+	if target.length() <= 2.0:
+		if prey:
+			target = prey.position
+		else:
+			target = boss.position + Vector2.LEFT * 80.0
+	if _boss_enclosed and prey:
+		var center: Vector2 = prey.position
+		var half := _ValleyMapGD.COMBAT_SPAN * 0.5 - Vector2(40, 40)
+		var inner := Rect2(center - half, half * 2.0)
+		if not inner.has_point(boss.position):
+			var n: Vector2 = target - boss.position
+			if n.length() <= 0.0001:
+				n = Vector2.LEFT
+			n = n.normalized()
+			var stand: Vector2 = prey.position - n * 72.0
+			stand.x = clampf(stand.x, inner.position.x, inner.position.x + inner.size.x)
+			stand.y = clampf(stand.y, inner.position.y, inner.position.y + inner.size.y)
+			boss.position = stand
+			boss.apply_stop()
+	var aim: Vector2 = target - boss.position
+	if aim.length() <= 0.0001:
+		aim = Vector2.LEFT
+	_boss_start_charge(aim)
+
+
+func tutorial_boulder(point: Vector2) -> void:
+	_boss_ai = false
+	var at: Vector2 = point
+	if at.length() <= 0.0001:
+		at = _ValleyMapGD.MARKERS["boulder_zone"]
+	if objects.has("boulder_zone"):
+		objects["boulder_zone"]["pos"] = at
+	_boss_falling_stone()
+
+
+func tutorial_shell() -> void:
+	_boss_ai = false
+	_boss_enter_shell()
+
+
+func tutorial_peek() -> void:
+	_boss_ai = false
+	_boss_enter_peek()
+
+
+func tutorial_melt_side(side: String) -> void:
+	var key := side.strip_edges().to_lower()
+	var oid := "pocket-wall-e"
+	match key:
+		"east", "e":
+			oid = "pocket-wall-e"
+		"west", "w":
+			oid = "pocket-wall-w"
+		"north", "n":
+			oid = "pocket-wall-n"
+		"south", "s":
+			oid = "pocket-wall-s"
+	if objects.has(oid):
+		_set_earth_wall_state(objects[oid], "melted")
+
+
+func tutorial_rise_pocket() -> void:
+	_clear_combat_walls()
+	for oid in ["pocket-wall-n", "pocket-wall-s", "pocket-wall-e", "pocket-wall-w"]:
+		if not objects.has(oid):
+			continue
+		var o: Dictionary = objects[oid]
+		o["state"] = "intact"
+		var node: Node2D = o.get("node")
+		if node:
+			var body := node.get_node_or_null("Body")
+			if body:
+				body.collision_layer = 4
+				body.set_deferred("collision_layer", 4)
+			_reset_earth_wall_visual(node)
+		var pos: Vector2 = o["pos"]
+		emit_world_event("object_changed", "intact", {"object": oid, "pos": [pos.x, pos.y]})
+	_rise_earth_walls()
+
+
+func tutorial_nearest_wall(from: Vector2) -> Vector2:
+	var best: Vector2 = from + Vector2.RIGHT * 72.0
+	var best_d := 1e9
+	for oid in objects.keys():
+		var o: Dictionary = objects[oid]
+		if str(o.get("kind", "")) != "earth_wall":
+			continue
+		if str(o.get("state", "intact")) in ["melted", "smashed"]:
+			continue
+		var pos: Vector2 = o["pos"]
+		var d := _dist_to_aabb(from, pos, o.get("size", Vector2(18, 18)))
+		if d < best_d:
+			best_d = d
+			best = pos
+	return best
+
+
+func tutorial_trainer_outside() -> void:
+	_place_trainer(TRAINER_OUTSIDE, Vector2.LEFT, false)
+
+
+func tutorial_trainer_walk(dest: Vector2) -> void:
+	_place_trainer(dest, Vector2.RIGHT if dest.x >= TRAINER_OUTSIDE.x else Vector2.LEFT, true)
+
+
+func tutorial_go_desktop() -> void:
+	_beat = "home"
+	_boss_ai = false
+	show_subtitle("")
+	_apply_scene(SCENE_DESKTOP)
+	play_cam("full_arena")
