@@ -448,8 +448,8 @@ func _start_tutorial() -> void:
 		if c1.has_method("set_display_name"):
 			c1.set_display_name("Kitsu")
 	tutorial_sleep_turtle()
-	tutorial_trainer_outside()
-	play_cam("pocket_tight")
+	_park_trainer()
+	play_cam("full_arena")
 	if _hud:
 		_hud.visible = false
 	_tutorial_node = _TutorialMainGD.new()
@@ -1084,11 +1084,12 @@ func _verb_cast(c, p: Dictionary, epoch: int) -> Dictionary:
 	if not c.knows(skill):
 		return _ack(false, "cast", epoch, c.eid, "not_learned", "persona %s has not learned %s" % [c.persona, skill])
 	_normalize_cast_aim(p)
+	var proj_over := _cast_override(p)
 	if _beat == "try":
-		var gate := _try_cast_gate(skill, p)
+		var gate := _try_cast_gate(skill, {"proj": proj_over})
 		if not bool(gate.get("ok", true)):
 			return _ack(false, "cast", epoch, c.eid, str(gate.get("code", "busy")), str(gate.get("msg", "try beat")))
-	var desc := _merge_proj(skills[skill], p.get("proj", {}))
+	var desc := _merge_proj(skills[skill], proj_over)
 	if _beat == "try" and (skill == "fireball" or skill == "flame_dash"):
 		_clamp_try_min(skills[skill], desc)
 	if float(c.cd.get(skill, 0.0)) > 0.0:
@@ -1332,6 +1333,16 @@ func _normalize_cast_aim(p: Dictionary) -> void:
 		return
 	if p.has("dx") and p.has("dy") and _is_num(p["dx"]) and _is_num(p["dy"]):
 		p["aim"] = {"dx": p["dx"], "dy": p["dy"]}
+
+
+func _cast_override(p: Dictionary) -> Dictionary:
+	var proj := {}
+	if p.has("proj") and typeof(p["proj"]) == TYPE_DICTIONARY:
+		proj = (p["proj"] as Dictionary).duplicate()
+	for k in ["speed", "damage", "lifetime", "radius", "windup", "duration"]:
+		if p.has(k) and _is_num(p[k]) and not proj.has(k):
+			proj[k] = p[k]
+	return proj
 
 
 func _try_cast_gate(skill: String, p: Dictionary) -> Dictionary:
@@ -1765,6 +1776,28 @@ func _apply_interact(actor, obj: Dictionary, intent: String) -> void:
 	if kind == "file" or (intent in ["bite", "grab"] and kind == "file"):
 		_bite_file(actor, obj, intent)
 		return
+	if kind == "earth_wall":
+		if intent == "melt":
+			_set_earth_wall_state(obj, "melted")
+		elif intent in ["smash", "gap", ""]:
+			_set_earth_wall_state(obj, "gap")
+		else:
+			var wpos: Vector2 = obj["pos"]
+			emit_world_event("object_changed", "look", {"object": oid, "pos": [wpos.x, wpos.y]})
+		return
+	if kind == "nest_rock":
+		var rpos: Vector2 = obj["pos"]
+		obj["state"] = "triggered" if intent in ["smash", "hit"] else "look"
+		emit_world_event("object_changed", str(obj["state"]), {"object": oid, "pos": [rpos.x, rpos.y]})
+		on_hit_burst(rpos, false)
+		return
+	if kind == "swamp":
+		if intent in ["drink", "wet"]:
+			_wet_object(obj)
+		else:
+			var spos: Vector2 = obj["pos"]
+			emit_world_event("object_changed", "look", {"object": oid, "pos": [spos.x, spos.y]})
+		return
 	if kind == "hidden" or intent == "look":
 		if oid == "hidden-1" or kind == "hidden":
 			_reveal_object(obj)
@@ -1836,6 +1869,11 @@ func on_creature_down(c) -> void:
 
 func on_controller_bound(_actor: String) -> void:
 	_any_bound = true
+	if _tutorial:
+		var c1 = creatures.get("c1")
+		if c1:
+			c1.learned = TUTORIAL_KIT.duplicate()
+		return
 	_try_open_match_cues()
 
 

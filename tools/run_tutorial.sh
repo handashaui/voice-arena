@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Windowed in-engine tutorial. No mic, no agent, no ASR/LLM/TTS.
-# Opens on the pocket (skip poster / C-ring) and runs tutorial_main().
+# Windowed combat-engine lab. No mic, no agent, no ASR/LLM/TTS.
+# Skips poster / C-ring, opens the whole valley, runs tutorial_main().
 # Usage:
 #   tools/run_tutorial.sh
 set -euo pipefail
@@ -37,4 +37,11 @@ find_godot() {
 
 GODOT_BIN="$(find_godot)"
 cd "$ROOT"
+if [[ -z "${VA_PYTHON:-}" ]]; then
+  if [[ -x "${ROOT}/.venv/bin/python" ]]; then
+    export VA_PYTHON="${ROOT}/.venv/bin/python"
+  elif command -v python3 >/dev/null 2>&1; then
+    export VA_PYTHON="$(command -v python3)"
+  fi
+fi
 exec "${GODOT_BIN}" --path "${ROOT}/game" -- --skip-boot --no-boss-ai --tutorial "$@"
