@@ -1,12 +1,19 @@
 extends Node
 
 ## Thin engine API over existing VFX, camera, earth walls, and turtle FSM.
-## Not a second combat system. Not va-bus verbs.
+## Combat lab drives the same tools an agent will call via apply_action.
+## plan_when is not a wire verb: it feeds tools/if_charge_dodge.py.
+## combine is a tool queue, not skill fusion.
 
 const YARD := Vector2(520, 400)
 const POCKET := Vector2(220, 400)
+const NEST := Vector2(980, 360)
+const NEST_ROCK := Vector2(1060, 430)
+const LOWLAND := Vector2(480, 600)
+const BOULDER_ZONE := Vector2(760, 220)
 const ARRIVE := 16.0
-const KIT := ["fireball", "flame_dash", "magma_fall", "fire_line", "flame_bite", "heat_ward"]
+const KIT := ["flame_dash", "fireball", "magma_fall", "fire_line", "flame_bite", "heat_ward"]
+const PLAN_SCRIPT := "tools/if_charge_dodge.py"
 
 var world: Node
 var kitsu: KitsuApi
@@ -16,6 +23,7 @@ var cam: CamApi
 var wall: WallApi
 var scene: SceneApi
 var _epoch := 2000
+var _plan: Dictionary = {}
 
 
 func boot(p_world: Node) -> void:
@@ -86,21 +94,6 @@ func _aim(dir_or_point: Vector2) -> Dictionary:
 	}
 
 
-func _size_proj(skill: String, size: String) -> Dictionary:
-	var s := str(size)
-	if skill == "fireball":
-		match s:
-			"min":
-				return {"damage": 6.0, "radius": 8.0, "speed": 280.0, "lifetime": 0.9, "windup": 0.28}
-			"full":
-				return {"damage": 32.0, "radius": 18.0, "speed": 420.0, "lifetime": 2.8}
-			_:
-				return {}
-	if skill == "flame_dash" and s == "min":
-		return {"speed": 300.0, "lifetime": 0.12, "duration": 0.12, "damage": 8.0}
-	return {}
-
-
 func _prep_kitsu() -> void:
 	if world == null or not world.creatures.has("c1"):
 		return
@@ -117,53 +110,107 @@ func _prep_kitsu() -> void:
 		c.cstate = "idle"
 
 
-func cast_kitsu(skill: String, size: String, dir_or_point: Vector2) -> void:
+func send_tool(name: String, args: Dictionary = {}) -> Dictionary:
+	if world == null:
+		return {}
+	var payload := {"verb": name, "epoch": _next_epoch(), "actor": "c1"}
+	for k in args.keys():
+		payload[k] = args[k]
+	return world.apply_action(payload, "c1")
+
+
+func _size_proj(skill: String, size: String) -> Dictionary:
+	var s := str(size)
+	if skill == "fireball":
+		match s:
+			"min":
+				return {"damage": 6.0, "radius": 8.0, "speed": 280.0, "lifetime": 0.9, "windup": 0.28}
+			"full":
+				return {"damage": 32.0, "radius": 18.0, "speed": 420.0, "lifetime": 2.8, "windup": 0.7}
+			_:
+				return {}
+	if skill == "flame_dash" and s == "min":
+		return {"speed": 300.0, "lifetime": 0.12, "duration": 0.12, "damage": 8.0}
+	return {}
+
+
+func cast_kitsu(skill: String, dir_or_point: Vector2, overrides: Dictionary = {}) -> void:
 	_prep_kitsu()
-	var payload := {
-		"verb": "cast",
-		"epoch": _next_epoch(),
-		"actor": "c1",
-		"skill": skill,
-	}
-	payload.merge(_aim(dir_or_point))
-	var proj := _size_proj(skill, size)
-	if not proj.is_empty():
-		payload["proj"] = proj
-	world.apply_action(payload, "c1")
+	var payload := _aim(dir_or_point)
+	payload["skill"] = skill
+	if not overrides.is_empty():
+		payload["proj"] = overrides.duplicate()
+		for k in overrides.keys():
+			payload[k] = overrides[k]
+	var ack: Dictionary = send_tool("cast", payload)
+	if not bool(ack.get("ok", true)):
+		printerr("va-bus: tutorial cast %s ack=%s" % [skill, ack])
 	var windup := 0.2
-	if world.skills.has(skill) and typeof(world.skills[skill]) == TYPE_DICTIONARY:
+	if world and world.skills.has(skill) and typeof(world.skills[skill]) == TYPE_DICTIONARY:
 		windup = float(world.skills[skill].get("windup", windup))
-	var extra := 0.45
+	if overrides.has("windup"):
+		windup = float(overrides["windup"])
+	var extra := 0.35
 	match skill:
 		"fireball":
-			extra = 0.7 if size == "min" else 1.1
-		"flame_dash":
-			extra = 0.45
-		"magma_fall":
 			extra = 0.85
-		"fire_line":
-			extra = 0.7
-		"flame_bite":
-			extra = 0.35
-		"heat_ward":
+		"flame_dash":
 			extra = 0.4
+		"magma_fall":
+			extra = 0.7
+		"fire_line":
+			extra = 0.55
+		"flame_bite":
+			extra = 0.28
+		"heat_ward":
+			extra = 0.35
+	if overrides.has("duration"):
+		extra = maxf(extra, float(overrides["duration"]) + 0.12)
+	if overrides.has("lifetime") and skill in ["fire_line", "heat_ward", "flame_dash"]:
+		extra = maxf(extra, minf(float(overrides["lifetime"]), 1.2))
 	await wait(windup + extra)
 
 
 func move_actor(eid: String, pt: Vector2, timeout: float = 5.0) -> void:
-	if world == null or not world.creatures.has(eid):
+	if eid != "c1":
+		if world == null or not world.creatures.has(eid):
+			return
+		var other = world.creatures[eid]
+		if other.has_method("clear_down"):
+			other.clear_down()
+		other.apply_move_point(pt, float(other.native_speed))
+		var until_o: int = Time.get_ticks_msec() + int(timeout * 1000.0)
+		while Time.get_ticks_msec() < until_o:
+			if other.position.distance_to(pt) <= ARRIVE:
+				other.apply_stop()
+				return
+			await get_tree().process_frame
+		other.apply_stop()
 		return
-	var c = world.creatures[eid]
-	if c.has_method("clear_down"):
-		c.clear_down()
-	c.apply_move_point(pt, float(c.native_speed))
+	_prep_kitsu()
+	send_tool("move", {"x": pt.x, "y": pt.y})
+	if world == null or not world.creatures.has("c1"):
+		return
+	var c = world.creatures["c1"]
 	var until: int = Time.get_ticks_msec() + int(timeout * 1000.0)
 	while Time.get_ticks_msec() < until:
 		if c.position.distance_to(pt) <= ARRIVE:
-			c.apply_stop()
+			send_tool("stop")
 			return
 		await get_tree().process_frame
-	c.apply_stop()
+	send_tool("stop")
+
+
+func move_step(dx: float, dy: float) -> void:
+	_prep_kitsu()
+	send_tool("move", {"dx": dx, "dy": dy})
+	var hop := dy < -0.35 and absf(dy) >= absf(dx) * 0.65
+	await wait(0.85 if hop else 0.72)
+
+
+func start_move_to(pt: Vector2) -> void:
+	_prep_kitsu()
+	send_tool("move", {"x": pt.x, "y": pt.y})
 
 
 func wait_node(node, pt: Vector2, timeout: float = 5.0) -> void:
@@ -185,6 +232,170 @@ func wait_cam() -> void:
 	await world._cam.settled
 
 
+func arm_plan(payload) -> void:
+	var args: Dictionary = {}
+	if payload is Dictionary:
+		args = payload
+	elif payload is String:
+		args = {"event": str(payload)}
+	else:
+		args = {"event": "boss_charges"}
+	if not args.has("event") or str(args.get("event", "")) == "":
+		args["event"] = "boss_charges"
+	if not args.has("script"):
+		args["script"] = PLAN_SCRIPT
+	_plan = args.duplicate(true)
+	printerr("va-bus: plan_when arm event=%s script=%s" % [args.get("event"), args.get("script")])
+
+
+func _plan_info(event: String) -> Dictionary:
+	var c1: Vector2 = actor_pos("c1")
+	var e1: Vector2 = actor_pos("e1")
+	var rock: Vector2 = NEST_ROCK
+	if world and world.objects.has("nest_rock"):
+		rock = world.objects["nest_rock"]["pos"]
+	return {
+		"event": event,
+		"kind": "creature_sense",
+		"c1": [c1.x, c1.y],
+		"e1": [e1.x, e1.y],
+		"nest_rock": [rock.x, rock.y],
+	}
+
+
+func _repo_root() -> String:
+	var game_dir := ProjectSettings.globalize_path("res://").rstrip("/")
+	return game_dir.get_base_dir()
+
+
+func _python_bin() -> String:
+	var env := OS.get_environment("VA_PYTHON").strip_edges()
+	if env != "" and FileAccess.file_exists(env):
+		return env
+	var venv := _repo_root().path_join(".venv/bin/python")
+	if FileAccess.file_exists(venv):
+		return venv
+	return "python3"
+
+
+func _write_plan_event(info: Dictionary) -> String:
+	var path := OS.get_cache_dir().path_join("va-plan-when.json")
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		path = _repo_root().path_join("data/plan_when_event.json")
+		f = FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return ""
+	f.store_string(JSON.stringify(info))
+	f.close()
+	return path
+
+
+func _run_plan_script(info: Dictionary) -> Dictionary:
+	var script_rel := str(_plan.get("script", PLAN_SCRIPT))
+	var script := _repo_root().path_join(script_rel)
+	if not FileAccess.file_exists(script):
+		printerr("va-bus: plan_when missing script %s" % script)
+		return {}
+	var ev_path := _write_plan_event(info)
+	var args: PackedStringArray = [script]
+	if ev_path != "":
+		args.append("--event-file")
+		args.append(ev_path)
+	else:
+		args.append("--event")
+		args.append(JSON.stringify(info))
+	var output: Array = []
+	var rc := OS.execute(_python_bin(), args, output, true, false)
+	var blob := ""
+	for line in output:
+		blob += str(line)
+	printerr("va-bus: plan_when python rc=%s out=%s" % [rc, blob.substr(0, 240)])
+	var lines := blob.strip_edges().split("\n")
+	var last := blob.strip_edges()
+	if lines.size() > 0:
+		last = str(lines[lines.size() - 1])
+	var parsed = JSON.parse_string(last)
+	if typeof(parsed) == TYPE_DICTIONARY:
+		return parsed
+	return {}
+
+
+func _fallback_dodge(info: Dictionary) -> Dictionary:
+	var c1: Array = info.get("c1", [520.0, 400.0])
+	var e1: Array = info.get("e1", [980.0, 360.0])
+	var rock: Array = info.get("nest_rock", [1060.0, 430.0])
+	var along := Vector2(float(rock[0]) - float(e1[0]), float(rock[1]) - float(e1[1]))
+	if along.length() <= 0.001:
+		along = Vector2(float(c1[0]) - float(e1[0]), float(c1[1]) - float(e1[1]))
+	if along.length() <= 0.001:
+		along = Vector2.RIGHT
+	var perp := Vector2(-along.y, along.x)
+	var rel := Vector2(float(c1[0]) - float(e1[0]), float(c1[1]) - float(e1[1]))
+	if rel.dot(perp) < 0.0:
+		perp = -perp
+	if perp.length() <= 0.001:
+		perp = Vector2.DOWN
+	perp = perp.normalized()
+	return {"name": "cast", "skill": "flame_dash", "dx": perp.x, "dy": perp.y}
+
+
+func _apply_tool_dict(raw: Dictionary) -> void:
+	var name := str(raw.get("name", raw.get("verb", "")))
+	if name == "":
+		return
+	var args: Dictionary = {}
+	if raw.has("arguments") and typeof(raw["arguments"]) == TYPE_DICTIONARY:
+		args = (raw["arguments"] as Dictionary).duplicate()
+	for k in raw.keys():
+		if k in ["name", "verb", "arguments", "event"]:
+			continue
+		if not args.has(k):
+			args[k] = raw[k]
+	if name == "plan_when" or name == "combine" or name == "files":
+		return
+	send_tool(name, args)
+
+
+func _plan_event_seen(want: String) -> bool:
+	if world == null:
+		return false
+	for ev in world._world_events:
+		if str(ev.get("event", "")) == want:
+			return true
+	return str(world._boss_phase) == "charge" or str(world._boss_phase) == "windup"
+
+
+func run_armed_plan() -> void:
+	if _plan.is_empty():
+		return
+	var want := str(_plan.get("event", "boss_charges"))
+	var until: int = Time.get_ticks_msec() + 2500
+	while Time.get_ticks_msec() < until:
+		if _plan_event_seen(want):
+			break
+		await get_tree().process_frame
+	if not _plan_event_seen(want):
+		printerr("va-bus: plan_when missed event=%s" % want)
+		return
+	var info := _plan_info(want)
+	var action := _run_plan_script(info)
+	if action.is_empty() or str(action.get("name", action.get("verb", ""))) == "":
+		action = _fallback_dodge(info)
+		printerr("va-bus: plan_when fallback dodge")
+	_apply_tool_dict(action)
+	printerr("va-bus: plan_when dodge %s" % str(action.get("skill", action.get("name", ""))))
+	_plan = {}
+	await wait(0.45)
+
+
+func combine_queue(a: String, b: String, dir_or_point: Vector2 = Vector2.RIGHT) -> void:
+	printerr("va-bus: combine queue %s then %s" % [a, b])
+	await cast_kitsu(a, dir_or_point, {})
+	await wait(0.12)
+	await cast_kitsu(b, dir_or_point, {})
+
+
 class KitsuApi:
 	var api
 
@@ -196,29 +407,61 @@ class KitsuApi:
 			return api.actor_pos("c1")
 
 	func fireball(size, dir_or_point: Vector2) -> void:
-		await api.cast_kitsu("fireball", str(size), dir_or_point)
+		await api.cast_kitsu("fireball", dir_or_point, api._size_proj("fireball", str(size)))
 
 	func flame_dash(dir: Vector2) -> void:
-		await api.cast_kitsu("flame_dash", "mid", dir)
+		await api.cast_kitsu("flame_dash", dir, {})
 
 	func magma_fall(point: Vector2) -> void:
-		await api.cast_kitsu("magma_fall", "mid", point)
+		await api.cast_kitsu("magma_fall", point, {})
 
 	func fire_line(dir: Vector2) -> void:
-		await api.cast_kitsu("fire_line", "mid", dir)
+		await api.cast_kitsu("fire_line", dir, {})
 
 	func flame_bite() -> void:
-		await api.cast_kitsu("flame_bite", "mid", Vector2.RIGHT)
+		await api.cast_kitsu("flame_bite", Vector2.RIGHT, {})
 
 	func heat_ward() -> void:
-		await api.cast_kitsu("heat_ward", "mid", Vector2.RIGHT)
+		await api.cast_kitsu("heat_ward", Vector2.RIGHT, {})
+
+	func cast(skill: String, dir_or_point: Vector2 = Vector2.RIGHT, overrides: Dictionary = {}) -> void:
+		await api.cast_kitsu(skill, dir_or_point, overrides)
 
 	func move_to(point: Vector2) -> void:
 		await api.move_actor("c1", point)
 
+	func move_step(dx: float, dy: float) -> void:
+		await api.move_step(dx, dy)
+
+	func start_move_to(point: Vector2) -> void:
+		api.start_move_to(point)
+
 	func stop() -> void:
-		if api.world and api.world.creatures.has("c1"):
-			api.world.creatures["c1"].apply_stop()
+		api.send_tool("stop")
+
+	func charge(on: bool) -> void:
+		api.send_tool("charge", {"on": on})
+		await api.wait(0.05)
+
+	func rest(on: bool) -> void:
+		api.send_tool("rest", {"on": on})
+		await api.wait(0.05)
+
+	func interact(target: String, intent: String = "") -> void:
+		var args := {"target": target}
+		if intent != "":
+			args["intent"] = intent
+		api.send_tool("interact", args)
+		await api.wait(0.4)
+
+	func plan_when(payload) -> void:
+		api.arm_plan(payload)
+
+	func run_plan() -> void:
+		await api.run_armed_plan()
+
+	func combine(a: String, b: String, dir: Vector2 = Vector2.RIGHT) -> void:
+		await api.combine_queue(a, b, dir)
 
 	func down() -> void:
 		if api.world and api.world.creatures.has("c1"):
@@ -236,16 +479,7 @@ class KitsuApi:
 			c2.mp = c2.mp_max
 
 	func bite(fname: String) -> void:
-		if api.world == null:
-			return
-		api.world.apply_action({
-			"verb": "interact",
-			"epoch": api._next_epoch(),
-			"actor": "c1",
-			"target": fname,
-			"intent": "bite",
-		}, "c1")
-		await api.wait(0.7)
+		await interact(fname, "bite")
 
 
 class TurtleApi:
@@ -281,11 +515,6 @@ class TurtleApi:
 	func charge(dir: Vector2) -> void:
 		if api.world and api.world.has_method("tutorial_charge"):
 			api.world.tutorial_charge(dir)
-		await api.wait_until(func() -> bool:
-			if api.world == null:
-				return true
-			return str(api.world._boss_phase) != "charge"
-		, 4.2)
 
 	func boulder(point: Vector2) -> void:
 		if api.world and api.world.has_method("tutorial_boulder"):
@@ -299,7 +528,7 @@ class TurtleApi:
 				return str(api.world._boss_phase) != "charge"
 			, 4.2)
 		if str(api.world._boss_phase) == "stunned":
-			await api.wait(0.7)
+			await api.wait(0.45)
 		if api.world.has_method("tutorial_shell"):
 			api.world.tutorial_shell()
 
@@ -310,7 +539,7 @@ class TurtleApi:
 	func fall() -> void:
 		if api.world and api.world.has_method("_drop_turtle"):
 			api.world._drop_turtle()
-		await api.wait(1.15)
+		await api.wait(1.0)
 
 
 class TrainerApi:

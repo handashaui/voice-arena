@@ -144,9 +144,13 @@ agent 不能指挥 `e1`。
 
 ## 演示（无麦）
 
-窗口自己演完教程：`tools/run_tutorial.sh`。
-`--skip-boot --tutorial`，开在死角，跑 `game/tutorial_main.gd`。
-技能和运动是 `game/tutorial_api.gd` 里对现有 VFX / 镜头 / 土墙 / 岩龟 FSM 的薄封装。
+窗口自己演完战斗引擎 lab：`tools/run_tutorial.sh`。
+`--skip-boot --tutorial`，开在整张谷，跑 `game/tutorial_main.gd`。
+技能和运动走现有 `move` / `stop` / `charge` / `rest` / `cast` / `interact`。
+`plan_when` 不是线动词：事件到了跑 `tools/if_charge_dodge.py`，再 `cast flame_dash`。
+`combine` 是工具队列（先 dash 再 fireball），不是技能融合。
+不要 `turtle.enclose()`，不要桌面文件。
 `tutorial_main()` 是一个长函数，分段注释，不要再包 `meet()` / `try()` / `exit1()`。
 听不到声音是对的。
 `python3 tools/test_engine.py` 仍是无窗口协议清单，不当演示。
+头测：`python3 tools/test_tutorial.py`。

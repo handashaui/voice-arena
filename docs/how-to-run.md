@@ -37,7 +37,8 @@ tools/play.sh --check
 
 One Godot window. No mic, no agent, no ASR, no LLM, no TTS.
 Skips the poster and C-ring select.
-Opens on the pocket and plays `game/tutorial_main.gd`.
+Opens on the whole valley and plays `game/tutorial_main.gd` as a combat-engine lab.
+`plan_when` runs `tools/if_charge_dodge.py` when the turtle charges.
 Silence is expected.
 
 ```
