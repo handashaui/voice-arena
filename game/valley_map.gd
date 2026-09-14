@@ -2,6 +2,7 @@ class_name ValleyMap
 extends Node2D
 
 ## Pixel 1280x720 dry-dirt valley. Hard nearest tiles, no JPEG floor.
+## Nest / rock / swamp basin / boulder pad use the same 3/4 brick language as pocket walls.
 const ARENA := Vector2(1280, 720)
 const MARKERS := {
 	"pocket": Vector2(220, 400),
@@ -50,8 +51,13 @@ const POCKET := Color(0.44, 0.32, 0.21, 1)
 const YARD := Color(0.58, 0.44, 0.29, 1)
 const LOW := Color(0.38, 0.29, 0.20, 1)
 const ZONE := Color(0.70, 0.56, 0.38, 1)
-const ROCK := Color(0.50, 0.42, 0.34, 1)
 const CRACK := Color(0.28, 0.18, 0.12, 1)
+
+var _nest: Node2D
+var _nest_rock: Node2D
+var _swamp_basin: Node2D
+var _boulder_pad: Node2D
+var _scorch_root: Node2D
 
 
 func _ready() -> void:
@@ -66,6 +72,45 @@ func export_markers() -> Dictionary:
 	return out
 
 
+func piece(id: String) -> Node2D:
+	match id:
+		"nest":
+			return _nest
+		"nest_rock":
+			return _nest_rock
+		"swamp", "swamp_basin", "lowland":
+			return _swamp_basin
+		"boulder", "boulder_zone", "boulder_pad":
+			return _boulder_pad
+	return get_node_or_null(id) as Node2D
+
+
+func soften_basin() -> void:
+	if _swamp_basin:
+		PixelVfx.soften_bricks(_swamp_basin)
+
+
+func dry_basin() -> void:
+	if _swamp_basin:
+		PixelVfx.dry_bricks(_swamp_basin)
+
+
+func smash_pad() -> void:
+	if _boulder_pad:
+		PixelVfx.smash_bricks(self, _boulder_pad)
+
+
+func smash_rock() -> void:
+	if _nest_rock:
+		PixelVfx.smash_bricks(self, _nest_rock)
+
+
+func scorch_line(a: Vector2, b: Vector2, width: float = 12.0) -> void:
+	if _scorch_root == null:
+		return
+	PixelVfx.scorch_ground(_scorch_root, a, b, width)
+
+
 func _build() -> void:
 	var floor := Sprite2D.new()
 	floor.name = "Floor"
@@ -75,15 +120,47 @@ func _build() -> void:
 	floor.texture = ImageTexture.create_from_image(_paint_floor())
 	floor.z_index = -8
 	add_child(floor)
-	_pixel_stroke("Crack1", [Vector2(310, 278), Vector2(430, 308), Vector2(570, 298), Vector2(710, 338)], 2.0)
-	_pixel_stroke("Crack2", [Vector2(360, 468), Vector2(510, 492), Vector2(650, 472)], 2.0)
-	_pixel_stroke("Crack3", [Vector2(820, 238), Vector2(910, 278), Vector2(1000, 268)], 2.0)
-	_nest_rock()
+	_scorch_root = Node2D.new()
+	_scorch_root.name = "Scorch"
+	_scorch_root.z_as_relative = false
+	_scorch_root.z_index = -6
+	add_child(_scorch_root)
+	_nest = _brick_piece("Nest", MARKERS["nest"], Vector2(132, 86), 20.0, 0.06)
+	_nest_rock = _brick_piece("NestRock", MARKERS["nest_rock"], Vector2(78, 52), 36.0, 0.10)
+	_swamp_basin = _brick_piece("SwampBasin", MARKERS["lowland"], Vector2(176, 108), 22.0, 0.18)
+	_add_well(_swamp_basin, Vector2(120, 64), Color(0.30, 0.24, 0.16, 1))
+	_boulder_pad = _brick_piece("BoulderPad", MARKERS["boulder_zone"], Vector2(118, 78), 22.0, 0.04)
 	for id in MARKERS:
 		var n := Node2D.new()
 		n.name = str(id)
 		n.position = MARKERS[id]
 		add_child(n)
+
+
+func _brick_piece(id: String, pos: Vector2, cap: Vector2, face_h: float, shade: float) -> Node2D:
+	var n := Node2D.new()
+	n.name = id
+	n.position = PixelVfx.snap(pos)
+	n.z_as_relative = false
+	n.z_index = int(pos.y)
+	n.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	PixelVfx.attach_brick_box(n, cap, "s", face_h, shade, WALL_SIDE_PX)
+	add_child(n)
+	return n
+
+
+func _add_well(host: Node2D, size: Vector2, color: Color) -> void:
+	if host == null:
+		return
+	var well := Sprite2D.new()
+	well.name = "Well"
+	well.texture = PixelVfx.wall_tex(size, 0.42, false)
+	well.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	well.centered = true
+	well.position = Vector2(0, 4)
+	well.z_index = 1
+	well.modulate = color
+	host.add_child(well)
 
 
 func _paint_floor() -> Image:
@@ -117,6 +194,9 @@ func _paint_floor() -> Image:
 			var tile: Image = pal[kind]
 			var variant := PixelVfx.dirt_tile(16, tx * 13 + ty * 7 + kind * 3, _base_for(kind)) if (tx + ty) % 5 == 0 else tile
 			img.blit_rect(variant, Rect2i(0, 0, 16, 16), Vector2i(tx * 16, ty * 16))
+	_stamp_crack(img, [Vector2(310, 278), Vector2(430, 308), Vector2(570, 298), Vector2(710, 338)])
+	_stamp_crack(img, [Vector2(360, 468), Vector2(510, 492), Vector2(650, 472)])
+	_stamp_crack(img, [Vector2(820, 238), Vector2(910, 278), Vector2(1000, 268)])
 	return img
 
 
@@ -136,34 +216,26 @@ func _base_for(kind: int) -> Color:
 			return DIRT
 
 
-func _nest_rock() -> void:
-	var c: Vector2 = MARKERS["nest_rock"]
-	var p := Polygon2D.new()
-	p.name = "NestRock"
-	p.polygon = PackedVector2Array([
-		PixelVfx.snap(c + Vector2(-48, 10)),
-		PixelVfx.snap(c + Vector2(-20, -36)),
-		PixelVfx.snap(c + Vector2(28, -44)),
-		PixelVfx.snap(c + Vector2(56, -8)),
-		PixelVfx.snap(c + Vector2(36, 32)),
-		PixelVfx.snap(c + Vector2(-30, 38)),
-	])
-	p.color = ROCK
-	p.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	p.z_index = -4
-	add_child(p)
-
-
-func _pixel_stroke(id: String, pts: Array, width: float) -> void:
-	var l := Line2D.new()
-	l.name = id
-	var snapped: Array = []
-	for p in pts:
-		snapped.append(PixelVfx.snap(p))
-	l.points = PackedVector2Array(snapped)
-	l.width = width
-	l.default_color = CRACK
-	l.antialiased = false
-	l.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	l.z_index = -5
-	add_child(l)
+func _stamp_crack(img: Image, pts: Array) -> void:
+	for i in range(pts.size() - 1):
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[i + 1]
+		var steps := maxi(1, int(a.distance_to(b)))
+		for s in range(steps + 1):
+			var p: Vector2 = a.lerp(b, float(s) / float(steps))
+			for oy in range(-1, 2):
+				for ox in range(-1, 2):
+					var x := int(round(p.x)) + ox
+					var y := int(round(p.y)) + oy
+					if x < 0 or y < 0 or x >= int(ARENA.x) or y >= int(ARENA.y):
+						continue
+					if ox == 0 and oy == 0:
+						img.set_pixel(x, y, CRACK)
+						continue
+					var c := img.get_pixel(x, y)
+					img.set_pixel(x, y, Color(
+						clampf(c.r * 0.84, 0.0, 1.0),
+						clampf(c.g * 0.84, 0.0, 1.0),
+						clampf(c.b * 0.84, 0.0, 1.0),
+						1.0
+					))

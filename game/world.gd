@@ -1788,12 +1788,16 @@ func _apply_interact(actor, obj: Dictionary, intent: String) -> void:
 	if kind == "nest_rock":
 		var rpos: Vector2 = obj["pos"]
 		obj["state"] = "triggered" if intent in ["smash", "hit"] else "look"
+		if intent in ["smash", "hit"] and _arena_map and _arena_map.has_method("smash_rock"):
+			_arena_map.smash_rock()
 		emit_world_event("object_changed", str(obj["state"]), {"object": oid, "pos": [rpos.x, rpos.y]})
 		on_hit_burst(rpos, false)
 		return
 	if kind == "swamp":
 		if intent in ["drink", "wet"]:
 			_wet_object(obj)
+			if _arena_map and _arena_map.has_method("soften_basin"):
+				_arena_map.soften_basin()
 		else:
 			var spos: Vector2 = obj["pos"]
 			emit_world_event("object_changed", "look", {"object": oid, "pos": [spos.x, spos.y]})
@@ -2027,10 +2031,13 @@ func _make_object_node(o: Dictionary) -> Node2D:
 		body.add_child(cs)
 		n.add_child(body)
 	elif kind == "swamp":
-		n.add_child(_oval_sprite(r * 2.4, r * 1.4, Color(0.26, 0.36, 0.18, 0.82)))
+		# Basin brick lives on ValleyMap. Object node is the interact handle.
+		pass
 	elif kind == "boulder":
-		n.add_child(_oval_sprite(r * 2.0, r * 1.3, Color(0.42, 0.34, 0.28, 0.72)))
+		# Pad brick lives on ValleyMap.
+		pass
 	elif kind == "nest_rock":
+		# Nest rock brick lives on ValleyMap.
 		pass
 	elif kind == "water":
 		n.add_child(_oval_sprite(r * 2.2, r * 1.25, Color(0.22, 0.45, 0.72, 0.72)))
@@ -2329,6 +2336,8 @@ func _boss_swamp() -> void:
 		"state": "idle",
 		"visible": true,
 	})
+	if _arena_map and _arena_map.has_method("soften_basin"):
+		_arena_map.soften_basin()
 	emit_world_event("object_changed", "wet", {"object": "swamp-1", "pos": [at.x, at.y]})
 
 
@@ -2425,6 +2434,8 @@ func _boss_falling_stone() -> void:
 		at = obj["pos"]
 		obj["state"] = "smashed"
 	on_hit_burst(at, false)
+	if _arena_map and _arena_map.has_method("smash_pad"):
+		_arena_map.smash_pad()
 	if prey and prey.position.distance_to(at) <= BOSS_BOULDER_RADIUS + float(prey.body_radius()):
 		prey.take_hit(BOSS_BOULDER_DAMAGE, Vector2.ZERO)
 	emit_world_event("creature_sense", "boss_boulder", {
@@ -2442,6 +2453,12 @@ func _vfx_parent() -> Node:
 
 func on_hit_burst(pos: Vector2, fire: bool = true) -> void:
 	PixelVfx.burst(_vfx_parent(), pos, fire)
+
+
+func on_creature_hit(c, _dmg: float, chip: bool) -> void:
+	if c == null:
+		return
+	on_hit_burst(c.position, not chip)
 
 
 func on_proj_wall(p, body: Node) -> void:
@@ -2483,6 +2500,8 @@ func _dry_swamp_at(at: Vector2, radius: float) -> void:
 		var pos: Vector2 = o["pos"]
 		if pos.distance_to(at) <= radius + float(o.get("radius", SWAMP_RADIUS)):
 			o["state"] = "dry"
+			if _arena_map and _arena_map.has_method("dry_basin"):
+				_arena_map.dry_basin()
 			emit_world_event("object_changed", "melted", {"object": oid, "pos": [pos.x, pos.y]})
 
 
@@ -2521,10 +2540,12 @@ func _tick_magma_pools(delta: float) -> void:
 func _spawn_fire_line(c, dir: Vector2, desc: Dictionary) -> void:
 	var reach := float(desc.get("range", 160.0))
 	var life := float(desc.get("lifetime", 1.6))
-	var width := 4.0
+	var width := clampf(float(desc.get("radius", 8.0)), 4.0, 20.0)
 	var a: Vector2 = c.position + dir.normalized() * 12.0
 	var b: Vector2 = a + dir.normalized() * reach
 	PixelVfx.fire_line(_vfx_parent(), a, b, width, life)
+	if _arena_map and _arena_map.has_method("scorch_line"):
+		_arena_map.scorch_line(a, b, width * 1.4)
 
 
 func _apply_heat_ward(c, desc: Dictionary) -> void:
@@ -2583,8 +2604,11 @@ func _dash_touch_walls(c) -> void:
 
 
 func _overlaps_wall_box(c, obj: Dictionary) -> bool:
+	var extra := 2.0
+	if c.has_method("is_dashing") and c.is_dashing() and c.has_method("dash_radius"):
+		extra = maxf(extra, float(c.dash_radius()))
 	var d := _dist_to_aabb(c.position, obj["pos"], obj.get("size", Vector2(18, 18)))
-	return d <= float(c.body_radius()) + 2.0
+	return d <= float(c.body_radius()) + extra
 
 
 func _dist_to_aabb(p: Vector2, center: Vector2, size: Vector2) -> float:
@@ -2772,6 +2796,8 @@ func tutorial_sleep_turtle() -> void:
 	e1.hit_scale = 1.0
 	e1.in_shell = false
 	e1.ignore_hits = false
+	if e1.has_method("clear_down"):
+		e1.clear_down()
 
 
 func tutorial_enclose() -> void:
@@ -2791,6 +2817,8 @@ func tutorial_swamp(point: Vector2) -> void:
 		if node:
 			node.position = at
 			node.visible = true
+		if _arena_map and _arena_map.has_method("soften_basin"):
+			_arena_map.soften_basin()
 		return
 	_register_object({
 		"id": "swamp-1",
@@ -2801,6 +2829,8 @@ func tutorial_swamp(point: Vector2) -> void:
 		"state": "idle",
 		"visible": true,
 	})
+	if _arena_map and _arena_map.has_method("soften_basin"):
+		_arena_map.soften_basin()
 	emit_world_event("object_changed", "wet", {"object": "swamp-1", "pos": [at.x, at.y]})
 
 

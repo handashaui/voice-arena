@@ -70,6 +70,16 @@ func current_frame() -> int:
 	return frame_index
 
 
+func halt() -> void:
+	clip = "idle"
+	_was_moving = false
+	_gait = 0.0
+	_anticipate = 0.0
+	_settle = SETTLE_SECS
+	if _ready_ok:
+		_apply_current_frame()
+
+
 func _ready() -> void:
 	_shadow = Sprite2D.new()
 	_shadow.texture = _make_shadow_tex()

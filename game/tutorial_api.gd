@@ -154,20 +154,23 @@ func cast_kitsu(skill: String, dir_or_point: Vector2, overrides: Dictionary = {}
 	match skill:
 		"fireball":
 			extra = 0.85
+			if dir_or_point.length() > 2.0:
+				var dist := actor_pos("c1").distance_to(dir_or_point)
+				extra = maxf(extra, minf(dist / 360.0, 1.6) + 0.25)
 		"flame_dash":
-			extra = 0.4
-		"magma_fall":
-			extra = 0.7
-		"fire_line":
 			extra = 0.55
+		"magma_fall":
+			extra = 0.85
+		"fire_line":
+			extra = 0.7
 		"flame_bite":
-			extra = 0.28
+			extra = 0.4
 		"heat_ward":
-			extra = 0.35
+			extra = 0.4
 	if overrides.has("duration"):
-		extra = maxf(extra, float(overrides["duration"]) + 0.12)
+		extra = maxf(extra, float(overrides["duration"]) + 0.18)
 	if overrides.has("lifetime") and skill in ["fire_line", "heat_ward", "flame_dash"]:
-		extra = maxf(extra, minf(float(overrides["lifetime"]), 1.2))
+		extra = maxf(extra, minf(float(overrides["lifetime"]), 1.4))
 	await wait(windup + extra)
 
 
@@ -206,6 +209,8 @@ func move_step(dx: float, dy: float) -> void:
 	send_tool("move", {"dx": dx, "dy": dy})
 	var hop := dy < -0.35 and absf(dy) >= absf(dx) * 0.65
 	await wait(0.85 if hop else 0.72)
+	send_tool("stop")
+	await wait(0.12)
 
 
 func start_move_to(pt: Vector2) -> void:
@@ -452,7 +457,7 @@ class KitsuApi:
 		if intent != "":
 			args["intent"] = intent
 		api.send_tool("interact", args)
-		await api.wait(0.4)
+		await api.wait(0.75)
 
 	func plan_when(payload) -> void:
 		api.arm_plan(payload)
