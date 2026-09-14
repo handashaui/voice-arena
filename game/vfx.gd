@@ -257,7 +257,7 @@ static func fire_line(parent: Node, a: Vector2, b: Vector2, width: float, life: 
 	var sb := snap(b)
 	var core := Line2D.new()
 	core.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	core.width = clampf(width, 3.0, 5.0)
+	core.width = clampf(width, 3.0, 18.0)
 	core.default_color = Color(1.0, 0.38, 0.08, 0.85)
 	core.antialiased = false
 	core.joint_mode = Line2D.LINE_JOINT_SHARP
@@ -374,6 +374,102 @@ static func gap_bricks(host: Node, wall: Node2D) -> void:
 		tw.tween_property(side, "modulate:a", 0.4, 0.24)
 	dust_burst(host, wall.global_position)
 	burst(host, wall.global_position, true, 8, 0.24)
+	_brick_fall(host, wall.global_position + Vector2(0, 8))
+
+
+static func attach_brick_box(n: Node2D, cap_size: Vector2, side: String = "s", face_h: float = 24.0, shade: float = 0.0, side_w: float = 12.0) -> void:
+	if n == null:
+		return
+	var sz := Vector2(maxf(8.0, cap_size.x), maxf(8.0, cap_size.y))
+	var cap := Sprite2D.new()
+	cap.name = "Cap"
+	cap.texture = wall_tex(sz, shade, false)
+	cap.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	cap.centered = true
+	cap.z_index = 0
+	n.add_child(cap)
+	var face_w := sz.x
+	if side == "s":
+		face_w = sz.x + side_w * 2.0
+	var face := Sprite2D.new()
+	face.name = "Face"
+	face.texture = wall_tex(Vector2(face_w, maxf(8.0, face_h)), clampf(shade + 0.28, 0.0, 0.7), true)
+	face.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	face.centered = false
+	face.position = Vector2(-face_w * 0.5, sz.y * 0.5)
+	face.z_index = 2
+	n.add_child(face)
+	if side == "e" or side == "w":
+		var side_h: float = sz.y + face_h
+		var side_spr := Sprite2D.new()
+		side_spr.name = "Side"
+		side_spr.texture = wall_tex(Vector2(side_w, side_h), clampf(shade + 0.16, 0.0, 0.6), true)
+		side_spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		side_spr.centered = false
+		if side == "w":
+			side_spr.position = Vector2(-sz.x * 0.5 - side_w, -sz.y * 0.5)
+		else:
+			side_spr.position = Vector2(sz.x * 0.5, -sz.y * 0.5)
+		side_spr.z_index = 1
+		n.add_child(side_spr)
+
+
+static func soften_bricks(n: Node2D) -> void:
+	if n == null:
+		return
+	var wet := Color(0.34, 0.42, 0.22, 1.0)
+	for child_name in ["Cap", "Face", "Side", "Well"]:
+		var s = n.get_node_or_null(child_name)
+		if s:
+			s.modulate = wet
+	var face := n.get_node_or_null("Face")
+	if face:
+		face.scale.y = 0.72
+	n.set_meta("softened", true)
+
+
+static func dry_bricks(n: Node2D) -> void:
+	if n == null:
+		return
+	for child_name in ["Cap", "Face", "Side", "Well"]:
+		var s = n.get_node_or_null(child_name)
+		if s:
+			s.modulate = Color(0.78, 0.62, 0.40, 1.0)
+	var face := n.get_node_or_null("Face")
+	if face:
+		face.scale.y = 1.0
+	n.set_meta("softened", false)
+
+
+static func smash_bricks(host: Node, n: Node2D) -> void:
+	if n == null:
+		return
+	gap_bricks(host, n)
+	n.set_meta("smashed", true)
+
+
+static func scorch_ground(parent: Node, a: Vector2, b: Vector2, width: float = 12.0) -> void:
+	if parent == null:
+		return
+	var sa := snap(a)
+	var sb := snap(b)
+	var span := maxf(1.0, sa.distance_to(sb))
+	var n := clampi(int(span / 10.0) + 3, 4, 18)
+	var w := clampi(int(round(width)), 6, 22)
+	for i in n:
+		var t := (i + 0.5) / float(n)
+		var at := sa.lerp(sb, t)
+		var spr := Sprite2D.new()
+		spr.name = "Scorch%d" % i
+		var tile := dirt_tile(w, 90 + i * 11, Color(0.22, 0.12, 0.08, 1))
+		spr.texture = ImageTexture.create_from_image(tile)
+		spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		spr.centered = true
+		spr.z_as_relative = false
+		spr.z_index = int(at.y) - 6
+		spr.position = snap(at + Vector2((i % 3) - 1, (i % 2)))
+		spr.modulate = Color(0.55, 0.22, 0.08, 0.92)
+		parent.add_child(spr)
 
 
 static func _brick_fall(parent: Node, origin: Vector2) -> void:

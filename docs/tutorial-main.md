@@ -21,22 +21,38 @@ Catalog defaults, then the same ids with overrides:
 
 Thin aliases (`kitsu.fireball` / `flame_dash` / …) still exist.
 
+Combat casts in the lab aim at the turtle (`turtle.position`), not a blind `Vector2.RIGHT` from the yard.
+Magma aims at an existing earth wall.
+Flame dash aims into an existing earth wall so it cuts a `gap`.
+
 ## Motion and tools
 
 - `kitsu.move_to(point)` is `move` `x,y`
-- `kitsu.move_step(dx, dy)` is `move` `dx,dy` (hop when `dy < 0`)
-- `kitsu.stop()` while a point-move is in flight
+- `kitsu.move_step(dx, dy)` is `move` `dx,dy` (hop when `dy < 0`).
+  The burst ends by itself; `stop` is sent when the wait is up.
+- `kitsu.stop()` while a point-move is in flight.
+  It zeros velocity, ends a dash, and idles locomotion.
+  The lab pauses after that beat so the halt is visible.
 - `kitsu.charge(true|false)` / `kitsu.rest(true|false)`
-- `kitsu.interact(id, intent)` on pocket wall / nest_rock / swamp
+- `kitsu.interact(id, intent)` on pocket wall / nest_rock / swamp.
+  `smash` / `gap` on `pocket-wall-e` drops bricks.
 - `kitsu.plan_when({event: "boss_charges"})` arms `tools/if_charge_dodge.py`
 - `kitsu.combine(a, b)` queues two casts in order (dash then fireball). Not skill fusion.
 
 ## Turtle (engine functions, not agent cast)
 
-- `turtle.sleep()`
+- `turtle.sleep()` at the nest.
+  Hits are live (`ignore_hits` stays false).
 - `turtle.charge(nest_rock)` into the existing nest rock. No new cage wall.
-- `turtle.swamp(lowland)` / `turtle.boulder(boulder_zone)`
+- `turtle.swamp(lowland)` wets the brick basin.
+- `turtle.boulder(boulder_zone)` smashes the brick pad.
 - `turtle.shell()` / `turtle.peek()` / `turtle.fall()`
+
+## Map pieces
+
+Nest, nest rock, swamp basin, and boulder pad use the same 3/4 brick box as the pocket earth walls (`game/valley_map.gd`).
+Cracks are stamped into the dirt floor.
+They are not `Line2D` strokes, polygons, or tint ellipses.
 
 ## tutorial_main()
 
@@ -48,8 +64,10 @@ func tutorial_main() -> void:
 
 	# 一段：默认能用
 	# move x,y / dx,dy / hop / stop / charge on-off / rest on-off
-	# cast six fox fire skills at catalog defaults
-	# interact pocket-wall-e, swamp-1, nest_rock
+	# smash pocket-wall-e, magma melt, dash gap, fire_line scorch
+	# swamp basin, boulder pad
+	# fireball / dash / bite at the turtle
+	# interact nest_rock
 	# plan_when boss_charges -> if_charge_dodge.py dashes aside
 	# combine flame_dash then fireball
 

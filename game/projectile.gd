@@ -112,6 +112,7 @@ func _physics_process(delta: float) -> void:
 		position = PixelVfx.snap(position)
 		if _sprite:
 			_sprite.rotation = facing.angle()
+		_scan_hits()
 		if _out_of_arena():
 			_die()
 			return
@@ -134,8 +135,26 @@ func _melee_pulse() -> void:
 	if proj_state == "dead":
 		return
 	_hit_ids.clear()
+	_scan_hits()
 	for body in get_overlapping_bodies():
 		_try_hit(body)
+
+
+func _scan_hits() -> void:
+	if proj_state == "dead" or _world == null:
+		return
+	var bodies = _world.creatures
+	if typeof(bodies) != TYPE_DICTIONARY:
+		return
+	for id in bodies.keys():
+		var c = bodies[id]
+		if c == null or not is_instance_valid(c):
+			continue
+		if not c.has_method("body_radius"):
+			continue
+		var reach := radius + float(c.body_radius())
+		if position.distance_to(c.position) <= reach:
+			_try_hit(c)
 
 
 func _try_hit(body: Node) -> void:

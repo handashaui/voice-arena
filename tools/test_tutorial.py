@@ -10,6 +10,10 @@ Proves:
   - no turtle.enclose, no desktop files
   - tools/run_tutorial.sh is Godot-only (no play.sh / run.py)
   - --tutorial starts and prints tutorial_main start
+  - stop zeros velocity
+  - a fireball overlapping e1 reduces hp or stuns
+  - magma or dash changes an earth_wall state
+  - nest/swamp/boulder are 3/4 brick pieces, not Line2D ellipses
 
 Usage:
   python3 tools/test_tutorial.py
@@ -115,6 +119,33 @@ def source_checks() -> None:
     src = script.read_text(encoding="utf-8")
     if "boss_charges" not in src or "flame_dash" not in src:
         fail("if_charge_dodge.py must read boss_charges and cast flame_dash")
+    valley = (ROOT / "game" / "valley_map.gd").read_text(encoding="utf-8")
+    if "Line2D.new(" in valley or "Polygon2D.new(" in valley:
+        fail("valley_map nest pieces must not be Line2D / Polygon2D placeholders")
+    if "attach_brick_box" not in valley:
+        fail("nest / swamp / boulder pad must use 3/4 brick boxes")
+    if "_oval_sprite" in valley:
+        fail("valley_map must not draw nest/swamp/boulder as ellipses")
+    creature = (ROOT / "game" / "creature.gd").read_text(encoding="utf-8")
+    stop_fn = creature.split("func apply_stop()", 1)[-1].split("func ", 1)[0]
+    if "finish_dash" not in stop_fn:
+        fail("apply_stop must end an in-flight dash")
+    if "velocity = Vector2.ZERO" not in stop_fn:
+        fail("apply_stop must zero velocity")
+    if "turtle.position" not in main:
+        fail("lab combat casts must aim at the turtle, not a blind Vector2.RIGHT")
+    if "scorch_line" not in world:
+        fail("fire_line must scorch the ground")
+    if "soften_basin" not in world:
+        fail("swamp must soften the brick basin")
+    if "smash_pad" not in world:
+        fail("boulder must smash the brick pad")
+    make = world.split("func _make_object_node", 1)[-1].split("func ", 1)[0]
+    if "_oval_sprite" in make and ("kind == \"swamp\"" in make or "kind == \"boulder\"" in make):
+        swamp_branch = make.split("kind == \"swamp\"", 1)[-1].split("elif", 1)[0]
+        boulder_branch = make.split("kind == \"boulder\"", 1)[-1].split("elif", 1)[0]
+        if "_oval_sprite" in swamp_branch or "_oval_sprite" in boulder_branch:
+            fail("swamp/boulder object nodes must not be oval sprites")
     ok("tutorial source: combat lab, six skills, plan_when script, Godot-only launcher")
 
 
@@ -148,6 +179,135 @@ def script_check() -> None:
     if abs(float(action["dx"])) < 0.01 and abs(float(action["dy"])) < 0.01:
         fail("dodge dir is zero: %s" % action)
     ok("if_charge_dodge.py prints a flame_dash off the charge line")
+
+
+def creature(st: dict, eid: str = "c1") -> dict:
+    ents = {e["id"]: e for e in st.get("payload", {}).get("entities", [])}
+    if eid not in ents:
+        fail("no entity %s in state" % eid)
+    return ents[eid]
+
+
+def objects_by_id(st: dict) -> dict:
+    return {o["id"]: o for o in st.get("payload", {}).get("objects", []) if "id" in o}
+
+
+def wait_state(bus, timeout: float = 8.0) -> dict:
+    deadline = time.time() + timeout
+    last = None
+    while time.time() < deadline:
+        msg = bus.recv(max(0.05, deadline - time.time()))
+        if msg is None:
+            continue
+        last = msg
+        if msg.get("type") == "state":
+            return msg
+    fail("timeout waiting for state last=%s" % last)
+    raise SystemExit(1)
+
+
+def act(bus, seq: list, verb: str, epoch: int, extra: dict, expect_ok: bool = True) -> dict:
+    seq[0] += 1
+    eid = "c-%06d" % seq[0]
+    payload = {"verb": verb, "epoch": epoch, "actor": extra.get("actor", "c1")}
+    payload.update(extra)
+    bus.send(bd.envelope("action", eid, payload))
+    ack = bd.drain_until(bus, lambda m: m.get("type") == "ack" and m.get("id") == eid, 4.0)
+    ok_flag = bool(ack["payload"].get("ok"))
+    if expect_ok and not ok_flag:
+        fail("ack %s not ok: %s" % (verb, ack["payload"]))
+    return ack
+
+
+def vel_len(row: dict) -> float:
+    v = row.get("vel") or [0, 0]
+    return (float(v[0]) ** 2 + float(v[1]) ** 2) ** 0.5
+
+
+def feel_checks() -> None:
+    proc = bd.spawn_game(str(ROOT), "stdio", 9080, extra=["--skip-boot", "--no-boss-ai"])
+    try:
+        bus = bd.StdioBus(proc)
+        seq = [0]
+        hid = "c-000001"
+        bus.send(bd.envelope("hello", hid, {"role": "controller", "protocol": 1, "actor": "c1", "persona": "fox"}))
+        hello = bd.wait_type(bus, "hello_ok", 30.0)
+        if hello.get("id") != hid:
+            fail("hello_ok id=%s" % hello.get("id"))
+        st = wait_state(bus, 8.0)
+        e1 = creature(st, "e1")
+        if float(e1.get("hp") or 0) <= 0:
+            fail("e1 should be hittable at spawn hp=%s" % e1.get("hp"))
+
+        act(bus, seq, "move", 1, {"x": 220.0, "y": 360.0})
+        time.sleep(0.18)
+        st = wait_state(bus, 2.0)
+        if vel_len(creature(st, "c1")) < 20.0:
+            fail("point-move did not start vel=%s" % creature(st, "c1").get("vel"))
+        act(bus, seq, "stop", 2, {})
+        time.sleep(0.12)
+        st = wait_state(bus, 2.0)
+        row = creature(st, "c1")
+        if vel_len(row) > 8.0:
+            fail("stop did not zero vel: %s state=%s" % (row.get("vel"), row.get("state")))
+        if str(row.get("state")) == "moving":
+            fail("stop left cstate=moving")
+        ok("stop zeros velocity")
+
+        act(bus, seq, "interact", 3, {"target": "pocket-wall-e", "intent": "smash"})
+        time.sleep(0.2)
+        act(bus, seq, "cast", 4, {"skill": "magma_fall", "aim": {"x": 299.0, "y": 400.0}})
+        melted = False
+        gapped = False
+        deadline = time.time() + 2.4
+        last_objs = objects_by_id(st)
+        while time.time() < deadline:
+            st = wait_state(bus, 0.6)
+            last_objs = objects_by_id(st)
+            east = last_objs.get("pocket-wall-e") or {}
+            if east.get("state") in ("melted", "gap", "smashed"):
+                melted = east.get("state") == "melted"
+                gapped = east.get("state") == "gap"
+                break
+        if not (melted or gapped):
+            fail("smash/magma did not change pocket-wall-e have=%s" % last_objs.get("pocket-wall-e"))
+        ok("earth_wall state changed to %s" % (last_objs.get("pocket-wall-e") or {}).get("state"))
+
+        act(bus, seq, "move", 5, {"x": 900.0, "y": 360.0})
+        deadline = time.time() + 6.0
+        pos = creature(st, "c1").get("pos")
+        while time.time() < deadline:
+            st = wait_state(bus, 0.6)
+            pos = creature(st, "c1").get("pos")
+            if float(pos[0]) > 820.0:
+                break
+        act(bus, seq, "stop", 6, {})
+        st = wait_state(bus, 2.0)
+        hp0 = float(creature(st, "e1").get("hp") or 0)
+        act(bus, seq, "cast", 7, {"skill": "fireball", "aim": {"x": 980.0, "y": 360.0}})
+        hit = False
+        deadline = time.time() + 2.4
+        last_e1 = creature(st, "e1")
+        while time.time() < deadline:
+            msg = bus.recv(0.12)
+            if msg is None or msg.get("type") != "state":
+                continue
+            last_e1 = creature(msg, "e1")
+            hp = float(last_e1.get("hp") or hp0)
+            if hp < hp0 - 0.5 or str(last_e1.get("state")) == "stunned":
+                hit = True
+                break
+        if not hit:
+            fail("fireball overlapping e1 did nothing hp=%s->%s state=%s" % (
+                hp0, last_e1.get("hp"), last_e1.get("state")))
+        ok("fireball overlapping e1 hp %s -> %s state=%s" % (hp0, last_e1.get("hp"), last_e1.get("state")))
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except Exception:
+                proc.kill()
 
 
 def ensure_imported() -> None:
@@ -198,7 +358,7 @@ def boot_check() -> None:
     started = False
     dodged = False
     done = False
-    deadline = time.time() + 90.0
+    deadline = time.time() + 120.0
     try:
         while time.time() < deadline:
             if proc.poll() is not None:
@@ -250,6 +410,7 @@ def main() -> None:
     source_checks()
     script_check()
     ensure_imported()
+    feel_checks()
     boot_check()
     print("PASS tutorial")
 

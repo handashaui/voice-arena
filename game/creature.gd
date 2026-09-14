@@ -55,6 +55,7 @@ var _move_point := false
 var _move_dir := false
 var _target := Vector2.ZERO
 var _dir := Vector2.RIGHT
+var _stuck_t := 0.0
 var _cast_left := 0.0
 var _stun_left := 0.0
 var _charge_idle := 0.0
@@ -351,9 +352,17 @@ func _do_move() -> void:
 	elif _move_dir:
 		facing = _dir
 		velocity = _dir * move_speed * speed_scale
+	var before := position
 	move_and_slide()
+	var moved := position.distance_to(before)
 	if _move_dir and (is_on_wall() or _against_edge()):
 		_stop_now()
+	elif _move_point and (is_on_wall() or moved < 0.2):
+		_stuck_t += get_physics_process_delta_time()
+		if _stuck_t >= 0.12:
+			_stop_now()
+	else:
+		_stuck_t = 0.0
 	if velocity.length() > 1.0:
 		facing = velocity.normalized()
 
@@ -392,6 +401,7 @@ func _has_move() -> bool:
 func _clear_move() -> void:
 	_move_point = false
 	_move_dir = false
+	_stuck_t = 0.0
 	velocity = Vector2.ZERO
 
 
@@ -469,9 +479,17 @@ func _is_edge_target(pt: Vector2) -> bool:
 
 
 func apply_stop() -> void:
+	if is_dashing():
+		finish_dash(false)
+	_hopping = false
+	_impulse = Vector2.ZERO
 	_clear_move()
-	if cstate == "moving":
+	velocity = Vector2.ZERO
+	if cstate != "dead" and cstate != "charging" and cstate != "resting" and cstate != "stunned":
 		cstate = "idle"
+		_cast_left = 0.0
+	if is_instance_valid(_loco) and _loco.has_method("halt"):
+		_loco.halt()
 	_refresh_visuals()
 
 
@@ -497,10 +515,12 @@ func apply_rest(on: bool) -> void:
 
 
 func begin_cast(secs: float = CAST_SECS) -> void:
+	_clear_move()
+	velocity = Vector2.ZERO
 	_cast_left = maxf(0.0, secs)
 	cstate = "casting"
 	if _cast_left <= 0.0:
-		cstate = "moving" if _has_move() else "idle"
+		cstate = "idle"
 	_refresh_visuals()
 
 
@@ -523,11 +543,15 @@ func take_hit(dmg: float, kb: Vector2) -> void:
 		return
 	var amt := dmg * hit_scale
 	hp = maxf(0.0, hp - amt)
+	var chip := hit_scale <= 0.1
+	var w := get_parent()
+	if w and w.has_method("on_creature_hit"):
+		w.on_creature_hit(self, amt, chip)
 	if hp <= 0.0:
 		_die()
 		return
-	if hit_scale <= 0.1:
-		# Shell chip: almost no damage, no stun.
+	if chip:
+		# Shell chip: spark only, almost no damage, no stun.
 		return
 	_knockback = kb
 	_stun_left = STUN_SECS

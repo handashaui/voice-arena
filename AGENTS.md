@@ -58,7 +58,7 @@ TTS plays on the same duplex stream as capture: mute/ignore mic frames while pla
 
 Captain play command is `tools/play.sh` (Godot window + voice controller).
 The Godot window has no mic; speech lives in the Python controller (`tools/run.py --bus ws`).
-Engine combat lab (no mic, no agent): `tools/run_tutorial.sh` skips boot, opens the whole valley, and runs `game/tutorial_main.gd`. `plan_when` feeds `tools/if_charge_dodge.py`. No `turtle.enclose()`, no desktop files.
+Engine combat lab (no mic, no agent): `tools/run_tutorial.sh` skips boot, opens the whole valley, and runs `game/tutorial_main.gd`. `plan_when` feeds `tools/if_charge_dodge.py`. No `turtle.enclose()`, no desktop files. Feel proof: `python3 tools/test_tutorial.py`.
 Details: `docs/how-to-run.md`.
 `tools/run_game.sh` / `tools/run.py` are internals.
 `environment.yml` creates the Python 3.12 `voice-arena` conda env; launchers prefer an activated non-base conda env. `tools/setup.sh` remains the `.venv` fallback (system `/usr/bin/python3` is 3.9).
@@ -91,7 +91,7 @@ Prompt: `runtime/trainer_prompt.md`. Battle JSONL: `data/battles/*.jsonl`, schem
 
 Pin **Godot 4.7.2-stable** (standard GDScript build, not .NET).
 Project lives in `game/`. Launch (internal) with `tools/run_game.sh` (`--bus=stdio` or `--bus=ws`).
-Engine combat lab (no mic, no agent): `tools/run_tutorial.sh` skips boot, opens the whole valley, and runs `game/tutorial_main.gd`. Skills/motion are the existing tools via `game/tutorial_api.gd`. `plan_when` runs `tools/if_charge_dodge.py` then `cast flame_dash`. `combine` is a tool queue, not skill fusion. Do not wrap that script in beat-named functions. Do not `turtle.enclose()` or demo desktop files. Headless: `python3 tools/test_tutorial.py`.
+Engine combat lab (no mic, no agent): `tools/run_tutorial.sh` skips boot, opens the whole valley, and runs `game/tutorial_main.gd`. Skills/motion are the existing tools via `game/tutorial_api.gd`. Aim combat casts at `e1` (sleeping turtle still takes hits). `stop` zeros vel/dash. Magma/dash/fire_line/swamp/boulder must change existing map bricks. Nest/rock/swamp/boulder pad are 3/4 brick pieces in `game/valley_map.gd`, not Line2D/ellipses. `plan_when` runs `tools/if_charge_dodge.py` then `cast flame_dash`. `combine` is a tool queue, not skill fusion. Do not wrap that script in beat-named functions. Do not `turtle.enclose()` or demo desktop files. Headless: `python3 tools/test_tutorial.py`.
 Hand-drive the bus without the voice lane: `python3 tools/bus_drive.py stdio` or `python3 tools/bus_drive.py ws --spawn`.
 The game reads `contracts/skills.json` from the repo root at runtime.
 Creature presentation (walk cycle, idle breath, contact shadow) is `game/locomotion.gd`; it does not change va-bus. Headless clip test: `tools/test_locomotion.sh`.
