@@ -216,6 +216,28 @@ def nest_rock() -> list[tuple[int, int, int]]:
     return px
 
 
+def scorch() -> list[tuple[int, int, int]]:
+    char = (38, 32, 28)
+    ash = (22, 18, 16)
+    ember = (210, 78, 22)
+    coal = (12, 10, 9)
+    px = []
+    for y in range(SIZE):
+        for x in range(SIZE):
+            v = n(x, y, 61)
+            c = char
+            if v > 210:
+                c = mix(char, (70, 58, 48), 0.45)
+            elif v < 40:
+                c = ash
+            if n(x, y, 62) < 14:
+                c = coal
+            if n(x, y, 63) > 248:
+                c = ember
+            px.append(c)
+    return px
+
+
 def rim() -> list[tuple[int, int, int]]:
     earth = (92, 62, 40)
     dark = (64, 42, 28)
@@ -247,6 +269,7 @@ def main() -> None:
         "nest": nest,
         "nest_rock": nest_rock,
         "rim": rim,
+        "scorch": scorch,
     }
     for name, fn in jobs.items():
         write_png(OUT / ("%s.png" % name), fn())

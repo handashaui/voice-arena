@@ -39,6 +39,12 @@ tools/run_map.sh
 tools/run_world.sh
 ```
 
+3D fox-kit skill yard (Godot window only, skip poster, small dirt grid, WASD, keys 1-6):
+
+```
+tools/run_skills.sh
+```
+
 Headless stdio (NDJSON on stdout, logs on stderr):
 
 ```
@@ -63,6 +69,7 @@ The driver completes hello, reads a 20 Hz `state`, sends `move` / `stop` / `char
 ## Scene
 
 1280x720 arena, top-left origin, +y down, pixels. Floor is tiled dirt; props are stamped lookbook parts (`game/valley_map.gd`, `game/assets/map/`). Camera recipes in `game/camera_director.gd` (start `pocket_tight`; do not follow the fox). `tools/run_map.sh` opens the 2D stamped valley idle (reference). `tools/run_world.sh` opens the 3D named-block valley (`game/world3d.tscn`). Headless 3D proof: `tools/test_world.sh`.
+`tools/run_skills.sh` opens a separate small dirt skill yard (`game/skills3d.tscn`) so the fox kit can be judged without the valley picker. Headless: `tools/test_skills.sh`.
 `c1` Kitsu at pocket (220, 400). `e1` is 岩龟 Boulder at nest (980, 360).
 Valley props in `state.payload.objects`: four `earth_wall` around the pocket (`pocket-wall-n/s/e/w`).
 Those four segments fully enclose the pit (overlapping corners, collision on).
