@@ -66,6 +66,7 @@ One Godot window. No mic, no agent, no tutorial autoplay.
 Skips the poster and C-ring select.
 Opens the super-large 3D named-block valley idle so the captain can walk hills, basins, and the ten soils on those landforms.
 WASD or arrows step; Space or E melts the brick in front.
+Bottom-left is Kitsu HP and 蓝. Melt stays on the right. No skill keys in that corner.
 No other skills on this path.
 
 ```

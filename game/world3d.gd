@@ -2,10 +2,12 @@ extends Node3D
 
 ## Super-large 3D named-block valley with real landform (hills / basins), not a painted floor.
 ## Soils are materials on those forms. WASD/arrows walk, Space/E melts brick in front.
+## Bottom-left overlay is game/combat_hud.gd (HP / 蓝). No skill hotkeys there.
 ## Watch: tools/run_world.sh (Godot only, --skip-boot). Not the 2D stamped map.
 const _Blocks := preload("res://blocks.gd")
 const _Fox3D := preload("res://fox3d.gd")
 const _Turtle3D := preload("res://turtle3d.gd")
+const _CombatHud := preload("res://combat_hud.gd")
 
 const SX := 112
 const SZ := 80
@@ -34,6 +36,7 @@ var _fox
 var _cam: Camera3D
 var _hud: Label
 var _status: Label
+var _combat_hud
 var _testing := false
 var _shot := false
 var _test_frames := 0
@@ -51,6 +54,9 @@ func _ready() -> void:
 			printerr("WORLD3D_FAIL %s" % _logic_err)
 			get_tree().quit(1)
 			return
+		if _combat_hud:
+			var pr: Rect2 = _combat_hud.panel_rect()
+			print("WORLD3D_HUD bl hp=%d/%d mp=%d/%d at %d,%d" % [int(_combat_hud.hp), int(_combat_hud.hp_max), int(_combat_hud.mp), int(_combat_hud.mp_max), int(pr.position.x), int(pr.position.y)])
 		print("WORLD3D_OK")
 		get_tree().quit(0)
 
@@ -156,6 +162,7 @@ func _build_world() -> void:
 	turtle.global_position = Vector3(TURTLE_CELL.x + 0.5, float(TURTLE_CELL.y), TURTLE_CELL.z + 0.5)
 	_setup_camera()
 	_setup_hud()
+	_setup_combat_hud()
 	_last_note = "Kitsu is in the brick pocket. Melt the east wall to walk out."
 	_refresh_status()
 
@@ -205,20 +212,49 @@ func _setup_hud() -> void:
 	layer.name = "HUD"
 	add_child(layer)
 	_hud = Label.new()
+	_hud.name = "Help"
 	_hud.position = Vector2(16, 12)
 	_hud.size = Vector2(1240, 40)
 	_hud.text = "3D valley   hills and basins   WASD/arrows walk   Space/E melt brick"
 	layer.add_child(_hud)
 	_status = Label.new()
-	_status.position = Vector2(16, 680)
+	_status.name = "Status"
+	# Keep the bottom-left corner for HP / 蓝. Map notes sit under the help line.
+	_status.position = Vector2(16, 50)
 	_status.size = Vector2(900, 28)
 	layer.add_child(_status)
 	var btn := Button.new()
+	btn.name = "Melt"
 	btn.text = "Melt"
 	btn.position = Vector2(1120, 640)
 	btn.size = Vector2(132, 52)
 	btn.pressed.connect(_melt_front)
 	layer.add_child(btn)
+
+
+func _setup_combat_hud() -> void:
+	_combat_hud = _CombatHud.new()
+	add_child(_combat_hud)
+
+
+func set_hp(value: float) -> void:
+	if _combat_hud:
+		_combat_hud.set_hp(value)
+
+
+func set_mp(value: float) -> void:
+	if _combat_hud:
+		_combat_hud.set_mp(value)
+
+
+func set_hp_max(value: float) -> void:
+	if _combat_hud:
+		_combat_hud.set_hp_max(value)
+
+
+func set_mp_max(value: float) -> void:
+	if _combat_hud:
+		_combat_hud.set_mp_max(value)
 
 
 func _floor_under_fox() -> String:
@@ -623,9 +659,74 @@ func _logic_test() -> String:
 		return "did not step up onto rim %s" % rim_up
 	if SX < 96 or SZ < 64:
 		return "map not super-large %dx%d" % [SX, SZ]
+	var hud_err := _hud_test()
+	if hud_err != "":
+		return hud_err
 	_fox.place(FOX_SPAWN)
 	_fox.face(0, 1)
 	return ""
+
+
+func _hud_test() -> String:
+	if _combat_hud == null:
+		return "combat hud missing"
+	if not (_combat_hud is CanvasLayer):
+		return "combat hud not an overlay"
+	if str(_combat_hud.name) != "CombatHud":
+		return "combat hud not named CombatHud"
+	if _combat_hud.has_skill_hotkeys():
+		return "combat hud has skill hotkeys"
+	var pr: Rect2 = _combat_hud.panel_rect()
+	if pr.position.x > 32.0:
+		return "combat hud not left, x=%s" % pr.position.x
+	if pr.position.y < 500.0:
+		return "combat hud not bottom, y=%s" % pr.position.y
+	if pr.end.x > 520.0:
+		return "combat hud spills out of the left corner"
+	if pr.end.y > 720.0:
+		return "combat hud below the 720p frame"
+	if int(_combat_hud.hp_max) != 100:
+		return "kitsu hp_max want 100 got %s" % _combat_hud.hp_max
+	if int(_combat_hud.mp_max) != 50:
+		return "kitsu mp_max want 50 got %s" % _combat_hud.mp_max
+	if int(_combat_hud.hp) != 100 or int(_combat_hud.mp) != 50:
+		return "kitsu vitals not full at spawn"
+	if str(_combat_hud.hp_text()).find("HP") < 0:
+		return "hp label missing HP"
+	if str(_combat_hud.mp_text()).find("蓝") < 0:
+		return "mp label missing 蓝"
+	_combat_hud.set_hp(37)
+	_combat_hud.set_mp(12)
+	if int(_combat_hud.hp) != 37 or int(_combat_hud.mp) != 12:
+		return "hud setters failed"
+	_combat_hud.set_hp(_combat_hud.hp_max)
+	_combat_hud.set_mp(_combat_hud.mp_max)
+	var melt := get_node_or_null("HUD/Melt")
+	if melt == null:
+		return "melt button missing"
+	if melt.position.x < 900.0 or melt.position.y < 500.0:
+		return "melt belongs elsewhere, not bottom-left"
+	if _bottom_left_has_hotkeys():
+		return "skill hotkeys in the bottom-left"
+	if _cam.global_position.y <= _fox.global_position.y + 4.0:
+		return "camera not 3/4 high after hud"
+	return ""
+
+
+func _bottom_left_has_hotkeys() -> bool:
+	var zone := Rect2(0, 500, 520, 220)
+	var layer := get_node_or_null("HUD")
+	if layer == null:
+		return false
+	for ch in layer.get_children():
+		if not (ch is Button):
+			continue
+		var t := str(ch.text)
+		if t in ["1", "2", "3", "4", "5", "6"]:
+			return true
+		if zone.has_point(ch.position):
+			return true
+	return false
 
 
 func _save_proof(fname: String) -> void:
