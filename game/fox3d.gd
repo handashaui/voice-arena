@@ -1,14 +1,18 @@
 class_name Fox3D
 extends Node3D
 
-## Boxy 3D Kitsu. Local +Z is the face. Not a camera-facing billboard.
+## Boxy 3D Kitsu in the pixel-cast fox palette. Local +Z is the face.
+## Not a camera-facing billboard.
 signal step_finished
 
 const STEP_SEC := 0.16
-const BODY := Color(0.95, 0.55, 0.22)
-const CREAM := Color(0.96, 0.90, 0.77)
-const DARK := Color(0.42, 0.22, 0.12)
-const LEG := Color(0.36, 0.18, 0.10)
+const BODY := Color(0.878, 0.345, 0.094)
+const CREAM := Color(0.941, 0.878, 0.722)
+const DARK := Color(0.627, 0.157, 0.063)
+const LEG := Color(0.22, 0.078, 0.047)
+const FLAME := Color(0.973, 0.565, 0.031)
+const FLAME_CORE := Color(0.973, 0.878, 0.251)
+const NOSE := Color(0.12, 0.05, 0.04)
 
 var cell := Vector3i.ZERO
 var facing := Vector2i(0, 1)
@@ -21,20 +25,28 @@ var _hop := false
 
 func build() -> void:
 	name = "Kitsu"
-	_box("Body", Vector3(0.50, 0.30, 0.36), Vector3(0.0, 0.30, 0.02), BODY)
-	_box("Chest", Vector3(0.28, 0.18, 0.06), Vector3(0.0, 0.26, 0.20), CREAM)
-	var head := _box("Head", Vector3(0.28, 0.26, 0.26), Vector3(0.0, 0.52, 0.28), BODY)
-	_box("Muzzle", Vector3(0.16, 0.10, 0.10), Vector3(0.0, 0.46, 0.42), CREAM)
-	_box("EarL", Vector3(0.08, 0.14, 0.06), Vector3(-0.10, 0.70, 0.24), DARK)
-	_box("EarR", Vector3(0.08, 0.14, 0.06), Vector3(0.10, 0.70, 0.24), DARK)
-	_box("EarInL", Vector3(0.04, 0.08, 0.02), Vector3(-0.10, 0.68, 0.28), CREAM)
-	_box("EarInR", Vector3(0.04, 0.08, 0.02), Vector3(0.10, 0.68, 0.28), CREAM)
-	_box("Tail", Vector3(0.10, 0.10, 0.34), Vector3(0.0, 0.34, -0.32), BODY)
-	_box("TailTip", Vector3(0.08, 0.08, 0.10), Vector3(0.0, 0.36, -0.50), CREAM)
-	_box("LegFL", Vector3(0.08, 0.16, 0.08), Vector3(-0.14, 0.08, 0.12), LEG)
-	_box("LegFR", Vector3(0.08, 0.16, 0.08), Vector3(0.14, 0.08, 0.12), LEG)
-	_box("LegBL", Vector3(0.08, 0.16, 0.08), Vector3(-0.14, 0.08, -0.12), LEG)
-	_box("LegBR", Vector3(0.08, 0.16, 0.08), Vector3(0.14, 0.08, -0.12), LEG)
+	_box("Body", Vector3(0.52, 0.28, 0.38), Vector3(0.0, 0.28, 0.04), BODY)
+	_box("Chest", Vector3(0.32, 0.20, 0.10), Vector3(0.0, 0.24, 0.20), CREAM)
+	_box("Belly", Vector3(0.24, 0.10, 0.22), Vector3(0.0, 0.18, 0.04), CREAM)
+	var head := _box("Head", Vector3(0.32, 0.28, 0.28), Vector3(0.0, 0.50, 0.26), BODY)
+	_box("CheekL", Vector3(0.08, 0.10, 0.08), Vector3(-0.16, 0.46, 0.34), CREAM)
+	_box("CheekR", Vector3(0.08, 0.10, 0.08), Vector3(0.16, 0.46, 0.34), CREAM)
+	_box("Muzzle", Vector3(0.18, 0.12, 0.12), Vector3(0.0, 0.44, 0.42), CREAM)
+	_box("Nose", Vector3(0.06, 0.05, 0.04), Vector3(0.0, 0.46, 0.48), NOSE)
+	_box("EarL", Vector3(0.08, 0.18, 0.06), Vector3(-0.12, 0.70, 0.22), DARK)
+	_box("EarR", Vector3(0.08, 0.18, 0.06), Vector3(0.12, 0.70, 0.22), DARK)
+	_box("EarInL", Vector3(0.05, 0.10, 0.03), Vector3(-0.12, 0.66, 0.26), CREAM)
+	_box("EarInR", Vector3(0.05, 0.10, 0.03), Vector3(0.12, 0.66, 0.26), CREAM)
+	_box("Tail", Vector3(0.16, 0.16, 0.40), Vector3(0.0, 0.36, -0.34), BODY)
+	var flame := _box("TailFlame", Vector3(0.14, 0.18, 0.28), Vector3(0.0, 0.50, -0.56), FLAME)
+	_emit(flame, FLAME, 0.55)
+	var core := _box("TailCore", Vector3(0.08, 0.10, 0.16), Vector3(0.0, 0.52, -0.62), FLAME_CORE)
+	_emit(core, FLAME_CORE, 0.70)
+	_box("TailTip", Vector3(0.10, 0.12, 0.10), Vector3(0.0, 0.58, -0.72), CREAM)
+	_box("LegFL", Vector3(0.09, 0.14, 0.09), Vector3(-0.15, 0.07, 0.12), LEG)
+	_box("LegFR", Vector3(0.09, 0.14, 0.09), Vector3(0.15, 0.07, 0.12), LEG)
+	_box("LegBL", Vector3(0.09, 0.14, 0.09), Vector3(-0.15, 0.07, -0.12), LEG)
+	_box("LegBR", Vector3(0.09, 0.14, 0.09), Vector3(0.15, 0.07, -0.12), LEG)
 	_add_face(head)
 	_add_shadow()
 
@@ -115,32 +127,57 @@ func _add_face(head: MeshInstance3D) -> void:
 	head.add_child(mi)
 
 
+func _emit(mi: MeshInstance3D, color: Color, energy: float) -> void:
+	var mesh := mi.mesh as PrimitiveMesh
+	if mesh == null:
+		return
+	var mat := mesh.material
+	if mat is StandardMaterial3D:
+		var sm := mat as StandardMaterial3D
+		sm.emission_enabled = true
+		sm.emission = color
+		sm.emission_energy_multiplier = energy
+
+
 func _face_tex() -> Texture2D:
 	var img := Image.create(16, 16, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
-	var orange := Color(0.95, 0.55, 0.22)
-	var cream := Color(0.96, 0.90, 0.77)
-	var eye := Color(0.12, 0.07, 0.05)
-	var iris := Color(0.90, 0.62, 0.12)
+	var orange := BODY
+	var cream := CREAM
+	var eye := Color(0.10, 0.05, 0.03)
+	var iris := Color(0.92, 0.62, 0.14)
+	var shine := Color(0.98, 0.90, 0.55)
 	for y in 16:
 		for x in 16:
-			if y >= 8:
+			if y >= 7:
 				img.set_pixel(x, y, cream)
 			else:
 				img.set_pixel(x, y, orange)
-	for x in 16:
-		for y in range(7, 10):
+	for y in range(6, 10):
+		for x in 16:
 			img.set_pixel(x, y, cream)
+	_px(img, 3, 3, eye)
+	_px(img, 4, 3, iris)
+	_px(img, 5, 3, eye)
+	_px(img, 3, 4, eye)
+	_px(img, 4, 4, iris)
+	_px(img, 5, 4, shine)
+	_px(img, 3, 5, eye)
+	_px(img, 4, 5, eye)
 	_px(img, 5, 5, eye)
-	_px(img, 6, 5, iris)
+	_px(img, 10, 3, eye)
+	_px(img, 11, 3, iris)
+	_px(img, 12, 3, eye)
+	_px(img, 10, 4, shine)
+	_px(img, 11, 4, iris)
+	_px(img, 12, 4, eye)
 	_px(img, 10, 5, eye)
-	_px(img, 9, 5, iris)
-	_px(img, 5, 6, eye)
-	_px(img, 10, 6, eye)
-	_px(img, 7, 10, Color(0.25, 0.12, 0.08))
-	_px(img, 8, 10, Color(0.25, 0.12, 0.08))
-	_px(img, 7, 11, Color(0.25, 0.12, 0.08))
-	_px(img, 8, 11, Color(0.25, 0.12, 0.08))
+	_px(img, 11, 5, eye)
+	_px(img, 12, 5, eye)
+	_px(img, 7, 9, NOSE)
+	_px(img, 8, 9, NOSE)
+	_px(img, 7, 10, NOSE)
+	_px(img, 8, 10, NOSE)
 	return ImageTexture.create_from_image(img)
 
 

@@ -9,12 +9,13 @@ const _Fx3D := preload("res://fx3d.gd")
 const SX := 14
 const SZ := 12
 const FOX_SPAWN := Vector3i(4, 1, 10)
-const DASH_LEN := 3
-const LINE_LEN := 6
-const BALL_MAX := 8
-const BALL_STEP_SEC := 0.11
-const DASH_STEP_SEC := 0.08
-const WARD_LIFE := 1.5
+const DASH_LEN := 8
+const LINE_LEN := 12
+const BALL_MAX := 14
+const BALL_STEP_SEC := 0.10
+const DASH_STEP_SEC := 0.07
+const WARD_LIFE := 1.8
+const MAGMA_RAD := 2
 
 const DASH_BRICK := Vector3i(4, 1, 8)
 const BALL_WALL := Vector3i(4, 1, 6)
@@ -167,10 +168,10 @@ func _build_world() -> void:
 func _setup_env() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.58, 0.42, 0.32)
+	env.background_color = Color(0.50, 0.36, 0.24)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.92, 0.72, 0.52)
-	env.ambient_light_energy = 0.52
+	env.ambient_light_color = Color(0.95, 0.76, 0.52)
+	env.ambient_light_energy = 0.56
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	var we := WorldEnvironment.new()
 	we.environment = env
@@ -279,15 +280,16 @@ func _cast(skill: String) -> void:
 
 func _cast_dash() -> void:
 	var path: Array = _dash_path(_fox.cell, _fox.facing)
+	var spine: Array = _facing_spine(_fox.cell, _fox.facing)
 	_apply_dash(path)
-	_note("flame_dash: %d cells" % path.size())
+	_scorch_many(_widen(spine))
+	_note("flame_dash: trench %d cells" % spine.size())
 	if path.is_empty():
-		_fx.dash_streak(self, _fox.cell, _fox.facing, 0.28)
+		_fx.dash_streak(self, _fox.cell, _fox.facing, 0.8, spine)
 		return
 	_busy = true
 	_fox.moving = true
-	_fx.dash_streak(self, _fox.cell, _fox.facing, 0.42)
-	_fx.cell_flames(self, path, 0.48)
+	_fx.dash_streak(self, _fox.cell, _fox.facing, 1.6, spine)
 	var tw := create_tween()
 	for p in path:
 		var cell: Vector3i = p
@@ -317,7 +319,7 @@ func _cast_fireball() -> void:
 
 
 func _step_ball(cell: Vector3i, facing: Vector2i, step: int) -> void:
-	var nxt := cell + Vector3i(facing.x, 0, facing.y)
+	var nxt := _next_ball_cell(cell, facing, step)
 	if not _in_bounds(nxt) or step >= BALL_MAX:
 		_end_ball("fireball faded")
 		return
@@ -325,6 +327,9 @@ func _step_ball(cell: Vector3i, facing: Vector2i, step: int) -> void:
 		if _ball:
 			_fx.burst(self, _fx.origin(nxt))
 		_end_ball("fireball died on brick")
+		return
+	if cell_type(nxt) == BlockCatalog.NEST_ROCK:
+		_end_ball("fireball faded")
 		return
 	if _ball:
 		var tw := create_tween()
@@ -338,6 +343,41 @@ func _step_ball(cell: Vector3i, facing: Vector2i, step: int) -> void:
 		_step_ball(nxt, facing, step + 1)
 
 
+func _next_ball_cell(cell: Vector3i, facing: Vector2i, step: int) -> Vector3i:
+	var straight := cell + Vector3i(facing.x, 0, facing.y)
+	if not _in_bounds(straight):
+		return straight
+	if cell_type(straight) == BlockCatalog.BRICK:
+		return straight
+	if _brick_ahead(cell, facing, 4) or step % 2 == 1:
+		return straight
+	var hx := 0
+	var hz := 0
+	if NEST_AT.x > cell.x:
+		hx = 1
+	elif NEST_AT.x < cell.x:
+		hx = -1
+	if NEST_AT.z > cell.z:
+		hz = 1
+	elif NEST_AT.z < cell.z:
+		hz = -1
+	var home := Vector3i(cell.x + facing.x + (0 if facing.x != 0 else hx), cell.y, cell.z + facing.y + (0 if facing.y != 0 else hz))
+	if _in_bounds(home) and cell_type(home) != BlockCatalog.BRICK and cell_type(home) != BlockCatalog.NEST_ROCK:
+		return home
+	return straight
+
+
+func _brick_ahead(cell: Vector3i, facing: Vector2i, n: int) -> bool:
+	var p := cell
+	for _i in n:
+		p = Vector3i(p.x + facing.x, p.y, p.z + facing.y)
+		if not _in_bounds(p):
+			return false
+		if cell_type(p) == BlockCatalog.BRICK:
+			return true
+	return false
+
+
 func _end_ball(msg: String) -> void:
 	if _ball:
 		_ball.queue_free()
@@ -349,14 +389,14 @@ func _end_ball(msg: String) -> void:
 func _cast_magma() -> void:
 	var cells: Array = _blob_cells(_fox.cell, _fox.facing)
 	_apply_magma(cells)
-	_fx.magma(self, cells, 0.9)
-	_note("magma_fall: blob %d cells" % cells.size())
+	_fx.magma(self, cells, 1.8)
+	_note("magma_fall: storm %d cells" % cells.size())
 
 
 func _cast_line() -> void:
 	var cells: Array = _line_cells(_fox.cell, _fox.facing)
 	_apply_line(cells)
-	_fx.cell_flames(self, cells, 1.4)
+	_fx.cell_flames(self, cells, 2.0, _fox.facing)
 	_note("fire_line: scorch %d" % cells.size())
 
 
@@ -405,10 +445,10 @@ func _apply_dash(path: Array) -> void:
 func _blob_cells(from: Vector3i, facing: Vector2i) -> Array:
 	var c := Vector3i(from.x + facing.x, from.y, from.z + facing.y)
 	var out: Array = []
-	for dx in range(-1, 2):
-		for dz in range(-1, 2):
+	for dx in range(-MAGMA_RAD, MAGMA_RAD + 1):
+		for dz in range(-MAGMA_RAD, MAGMA_RAD + 1):
 			var p := Vector3i(c.x + dx, c.y, c.z + dz)
-			if _in_bounds(p):
+			if _in_bounds(p) and cell_type(p) != BlockCatalog.NEST_ROCK:
 				out.append(p)
 	return out
 
@@ -416,9 +456,52 @@ func _blob_cells(from: Vector3i, facing: Vector2i) -> Array:
 func _apply_magma(cells: Array) -> void:
 	for p in cells:
 		var cell: Vector3i = p
+		if cell_type(cell) == BlockCatalog.NEST_ROCK:
+			continue
 		if cell_type(cell) == BlockCatalog.BRICK:
 			set_cell(cell, BlockCatalog.MELTED)
 		_scorch_floor(cell)
+
+
+func _facing_spine(from: Vector3i, facing: Vector2i) -> Array:
+	var out: Array = []
+	var p := from
+	for _i in maxi(SX, SZ):
+		p = Vector3i(p.x + facing.x, from.y, p.z + facing.y)
+		if not _in_bounds(p):
+			break
+		if cell_type(p) == BlockCatalog.NEST_ROCK:
+			break
+		out.append(p)
+	return out
+
+
+func _widen(spine: Array) -> Array:
+	var out: Array = []
+	var seen := {}
+	for p in spine:
+		var cell: Vector3i = p
+		var key := "%d,%d" % [cell.x, cell.z]
+		if not seen.has(key):
+			seen[key] = true
+			out.append(cell)
+		for s in [-1, 1]:
+			var q := Vector3i(cell.x + s, cell.y, cell.z)
+			var q2 := Vector3i(cell.x, cell.y, cell.z + s)
+			for cand in [q, q2]:
+				var ck := "%d,%d" % [cand.x, cand.z]
+				if seen.has(ck) or not _in_bounds(cand):
+					continue
+				if cell_type(cand) == BlockCatalog.NEST_ROCK:
+					continue
+				seen[ck] = true
+				out.append(cand)
+	return out
+
+
+func _scorch_many(cells: Array) -> void:
+	for p in cells:
+		_scorch_floor(p)
 
 
 func _line_cells(from: Vector3i, facing: Vector2i) -> Array:
@@ -540,6 +623,18 @@ func _logic_test() -> String:
 			return "missing item %s" % id
 	if _fox.has_billboard():
 		return "fox is a billboard"
+	var burst := _fx.burst(self, Vector3(2.0, 2.0, 2.0))
+	if burst and _has_box_mesh(burst):
+		return "fx still uses cube embers"
+	if burst:
+		burst.queue_free()
+	var dash := _fx.dash_streak(self, FOX_SPAWN, Vector2i(0, -1), 0.2)
+	if dash and _has_box_mesh(dash):
+		return "dash fx still uses cube embers"
+	if dash:
+		dash.queue_free()
+	if _fx.uses_cube_embers():
+		return "fx still uses cube embers"
 	if _cam.get_parent() == _fox:
 		return "camera parented to fox"
 	if _fox.cell != FOX_SPAWN:
@@ -580,6 +675,10 @@ func _logic_test() -> String:
 	if not hit:
 		return "dash path missed brick %s" % str(path)
 	_apply_dash(path)
+	var spine: Array = _facing_spine(_fox.cell, _fox.facing)
+	if spine.size() < 8:
+		return "dash trench too short %d" % spine.size()
+	_scorch_many(_widen(spine))
 	if cell_type(DASH_BRICK) != BlockCatalog.MELTED:
 		return "dash did not open a brick gap"
 	if is_solid(DASH_BRICK):
@@ -591,6 +690,14 @@ func _logic_test() -> String:
 		return "dash did not scorch dirt"
 	if not is_standable(Vector3i(4, 0, 8)):
 		return "scorch should be a standable state"
+	var scorched_trench := 0
+	for p in spine:
+		var cell: Vector3i = p
+		if cell_type(Vector3i(cell.x, 0, cell.z)) == BlockCatalog.SCORCH:
+			scorched_trench += 1
+	if scorched_trench < 6:
+		return "dash trench did not occupy many cells %d" % scorched_trench
+	set_cell(BALL_WALL, BlockCatalog.BRICK)
 	_fox.place(FOX_SPAWN)
 	_fox.face(0, -1)
 	if cell_type(BALL_WALL) != BlockCatalog.BRICK:
@@ -612,8 +719,8 @@ func _logic_test() -> String:
 	_fox.place(Vector3i(7, 1, 9))
 	_fox.face(1, 0)
 	var blob: Array = _blob_cells(_fox.cell, _fox.facing)
-	if blob.size() < 6:
-		return "magma blob too small %d" % blob.size()
+	if blob.size() < 12:
+		return "magma storm too small %d" % blob.size()
 	_apply_magma(blob)
 	var melted := 0
 	for p in MAGMA_BRICKS:
@@ -626,7 +733,7 @@ func _logic_test() -> String:
 	_fox.place(Vector3i(6, 1, 10))
 	_fox.face(1, 0)
 	var line: Array = _line_cells(_fox.cell, _fox.facing)
-	if line.size() < 3:
+	if line.size() < 6:
 		return "fire_line too short %d" % line.size()
 	_apply_line(line)
 	var scorched := 0
@@ -634,8 +741,8 @@ func _logic_test() -> String:
 		var cell: Vector3i = p
 		if cell_type(Vector3i(cell.x, 0, cell.z)) == BlockCatalog.SCORCH:
 			scorched += 1
-	if scorched < 3:
-		return "fire_line did not scorch dirt"
+	if scorched < 6:
+		return "fire_line did not scorch a long line"
 	_fox.place(Vector3i(6, 1, 10))
 	_fox.face(-1, 0)
 	var bite := Vector3i(5, 1, 10)
@@ -647,6 +754,16 @@ func _logic_test() -> String:
 	_fox.place(FOX_SPAWN)
 	_fox.face(0, -1)
 	return ""
+
+
+func _has_box_mesh(n: Node) -> bool:
+	if n is MeshInstance3D:
+		if (n as MeshInstance3D).mesh is BoxMesh:
+			return true
+	for c in n.get_children():
+		if _has_box_mesh(c):
+			return true
+	return false
 
 
 func _save_proof(fname: String) -> void:
