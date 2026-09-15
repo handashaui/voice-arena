@@ -370,7 +370,10 @@ Do not put smashable cover, water, drop triggers, or hidden items in `entities`.
 | `hidden` | Concealed pickup. Stays on the wire when `visible` is false. |
 | `earth_wall` | Dirt wall segment. Tutorial pocket walls and combat enclose walls share this kind. States `intact` / `gap` / `melted` / `smashed`. |
 | `swamp` | Ground mud. Slows Kitsu. Magma can set `dry`. |
+| `nest` | Shallow nest hollow. Walkable. |
 | `nest_rock` | Nest boulder. A turtle charge that overlaps it stuns. |
+| `lowland` | Walkable cracked-dirt patch. Many of these; not one pit. |
+| `rim` | Valley-edge cliff piece. |
 | `boulder` | Falling-stone patch (`boulder_zone`). |
 | `file` | Desktop file icon (`notes.txt`, `letter.txt`). Visible on `scene=desktop`. Interact `intent` bite/grab. |
 
@@ -379,10 +382,10 @@ Conventional values: `idle`, `intact`, `smashed`, `hidden`, `revealed`, `wet`, `
 Unknown `state` strings are ignored, not an `error`.
 
 The controller must treat object ids as opaque strings.
-The live tutorial room is a code-drawn dry-dirt valley (`payload.scene` is still `cave`): every `state` snapshot lists four pocket `earth_wall` rows in `objects[]`, and may include `payload.markers` (`pocket`, `yard`, `nest`, `nest_rock`, `lowland`, `boulder_zone`, `rim`).
+The live tutorial room is a stamped dry-dirt valley (`payload.scene` is still `cave`): every `state` snapshot lists four pocket `earth_wall` rows in `objects[]`, plus stamped nest / nest_rock / lowland-* / rim-* / boulder_zone, and may include `payload.markers` (`pocket`, `yard`, `nest`, `nest_rock`, `lowland`, `boulder_zone`, `rim`).
 The magma-cave sample array below is the older v1.1 shape (`cover-1`, `water-1`, `stalactite-1`, `hidden-1`); receivers still accept those kinds.
 `verb: "scene"` with `scene: "desktop"` swaps in the desk-pet overlay; valley props stay on the wire.
-Live spawn ids are the four pocket `earth_wall` rows (`pocket-wall-n/s/e/w`), plus `nest_rock` and `boulder_zone`. Combat enclose adds `combat-wall-n/s/e/w`. Swamp is `swamp-1` when the turtle uses it.
+Live spawn ids are the four pocket `earth_wall` rows (`pocket-wall-n/s/e/w`), plus `nest`, `nest_rock`, `boulder_zone`, `lowland-*`, and `rim-*`. Combat enclose adds `combat-wall-n/s/e/w`. Swamp is `swamp-1` when the turtle uses it.
 The JSON below is the older magma-cave example, kept so v1.1 receivers still recognize those kinds.
 
 ```json

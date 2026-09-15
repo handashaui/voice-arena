@@ -95,7 +95,7 @@ agent 不能指挥 `e1`。
 - `nest` 巢心
 - `nest_rock` 巢石
 - `lowland` 低洼
-- `boulder_zone` 落石点
+- `boulder_zone` 落石点（巢边砸痕）
 - `rim` 谷壁
 
 土墙 `kind=earth_wall`，每面 `intact` / `gap` / `melted` / `smashed`。
@@ -146,6 +146,7 @@ agent 不能指挥 `e1`。
 
 窗口自己演完战斗引擎 lab：`tools/run_tutorial.sh`。
 `--skip-boot --tutorial`，开在整张谷，跑 `game/tutorial_main.gd`。
+只看拼好地图、不跑 lab：`tools/run_map.sh`（`--skip-boot --map-watch`，整张谷 idle）。
 技能和运动走现有 `move` / `stop` / `charge` / `rest` / `cast` / `interact`。
 `plan_when` 不是线动词：事件到了跑 `tools/if_charge_dodge.py`，再 `cast flame_dash`。
 `combine` 是工具队列（先 dash 再 fireball），不是技能融合。
