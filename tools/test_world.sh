@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Headless 3D valley proof (Godot, no bus, no window, no mic).
+# Includes the bottom-left HP / 蓝 overlay (no skill hotkeys in that corner).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source_find() {
@@ -29,7 +30,7 @@ source_find() {
 GODOT_BIN="$(source_find)"
 out="$("${GODOT_BIN}" --headless --audio-driver Dummy --quit-after 8 --path "${ROOT}/game" res://world3d.tscn -- --skip-boot --world-test 2>&1)"
 printf '%s\n' "$out"
-if printf '%s\n' "$out" | grep -q 'WORLD3D_OK'; then
+if printf '%s\n' "$out" | grep -q 'WORLD3D_OK' && printf '%s\n' "$out" | grep -q 'WORLD3D_HUD'; then
   exit 0
 fi
 echo "world3d test failed" >&2
