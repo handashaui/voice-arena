@@ -11,6 +11,7 @@ Regenerate with `python3 tools/gen_block_tex.py`.
 | `mud.png` | `mud` |
 | `brick.png` | `brick` |
 | `melted.png` | `melted` |
+| `scorch.png` | `scorch` (state, not a biome) |
 | `nest.png` | `nest` |
 | `nest_rock.png` | `nest_rock` |
 | `rim.png` | `rim` |

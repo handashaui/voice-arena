@@ -74,6 +74,19 @@ tools/run_world.sh
 The 2D stamped map stays on `tools/run_map.sh` as reference.
 Do not use that as this watch path.
 
+## 3D skills
+
+One Godot window. No mic, no agent, no valley picker.
+Skips the poster and C-ring select.
+Opens a small dirt grid with a few brick blocks.
+WASD or arrows step. Keys 1-6 fire the fox kit one at a time.
+
+```
+tools/run_skills.sh
+```
+
+Do not use `tools/play.sh` or `tools/run_world.sh` for this path.
+
 Inject one spoken line without the mic (still needs the game window):
 
 ```

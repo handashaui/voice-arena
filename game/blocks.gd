@@ -8,12 +8,13 @@ const CRACKED := "cracked"
 const MUD := "mud"
 const BRICK := "brick"
 const MELTED := "melted"
+const SCORCH := "scorch"
 const NEST := "nest"
 const NEST_ROCK := "nest_rock"
 const RIM := "rim"
 
 const ALL: PackedStringArray = [
-	AIR, DIRT, CRACKED, MUD, BRICK, MELTED, NEST, NEST_ROCK, RIM,
+	AIR, DIRT, CRACKED, MUD, BRICK, MELTED, NEST, NEST_ROCK, RIM, SCORCH,
 ]
 
 const TEX_DIR := "res://assets/blocks"
@@ -24,6 +25,7 @@ const _FALLBACK := {
 	MUD: Color(0.28, 0.22, 0.14),
 	BRICK: Color(0.74, 0.40, 0.26),
 	MELTED: Color(0.22, 0.10, 0.07),
+	SCORCH: Color(0.16, 0.12, 0.10),
 	NEST: Color(0.82, 0.64, 0.36),
 	NEST_ROCK: Color(0.64, 0.58, 0.50),
 	RIM: Color(0.36, 0.24, 0.16),
@@ -86,6 +88,10 @@ func _make_mat(id: String) -> StandardMaterial3D:
 		mat.emission_enabled = true
 		mat.emission = Color(0.85, 0.28, 0.05)
 		mat.emission_energy_multiplier = 0.55
+	elif id == SCORCH:
+		mat.emission_enabled = true
+		mat.emission = Color(0.55, 0.16, 0.04)
+		mat.emission_energy_multiplier = 0.28
 	return mat
 
 
