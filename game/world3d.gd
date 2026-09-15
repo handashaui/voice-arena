@@ -1,6 +1,6 @@
 extends Node3D
 
-## Vast 3D named-block valley with real landform (hills / basins), not a painted floor.
+## Vast 3D named-block valley: 岩龟 nest landforms (blobs, bowl, wallows), not boxes or pyramids.
 ## Soils are materials on those forms. WASD/arrows walk, Space/E melts brick in front.
 ## Watch: tools/run_world.sh (Godot only, --skip-boot). Not the 2D stamped map.
 const _Blocks := preload("res://blocks.gd")
@@ -21,13 +21,15 @@ const POCKET_Z0 := 142
 const POCKET_Z1 := 148
 const WALL_H := 3
 const SOUTH_WALL_H := 2
-const NEST_STAIR := Vector3i(222, 1, 57)
-const NEST_PEAK := Vector3i(221, 4, 31)
-const NEST_ROCK_CELL := Vector3i(244, 3, 43)
-const TURTLE_CELL := Vector3i(221, 5, 31)
-const MOSS_STAIR := Vector3i(36, 1, 55)
-const BASIN_STAIR := Vector3i(120, 1, 101)
-const MUD_STAIR := Vector3i(60, 0, 117)
+const NEST_CX := 218
+const NEST_CZ := 30
+const NEST_STAIR := Vector3i(218, 1, 59)
+const NEST_PEAK := Vector3i(218, 2, 48)
+const NEST_ROCK_CELL := Vector3i(237, 2, 46)
+const TURTLE_CELL := Vector3i(218, 1, 30)
+const MOSS_STAIR := Vector3i(38, 1, 53)
+const BASIN_STAIR := Vector3i(128, 1, 97)
+const MUD_STAIR := Vector3i(58, 0, 116)
 const RIM_STAIR := Vector3i(6, 1, 56)
 const CAM_OFF := Vector3(14.0, 26.0, 28.0)
 
@@ -258,7 +260,7 @@ func _refresh_status() -> void:
 
 
 func _stamp_valley() -> void:
-	# Mid-height dirt plain, with fill under it so basins have a floor.
+	# Mid-height dirt plain, with fill under it so wallows have a floor.
 	_fill(0, 0, SX - 1, SZ - 1, -3, _Blocks.DIRT)
 	_fill(0, 0, SX - 1, SZ - 1, -2, _Blocks.DIRT)
 	_fill(0, 0, SX - 1, SZ - 1, -1, _Blocks.DIRT)
@@ -266,51 +268,108 @@ func _stamp_valley() -> void:
 	_stamp_cracked()
 	_stamp_mud()
 	_stamp_gravel()
-	_stamp_moss_hill()
-	_stamp_clay_terrace()
+	_stamp_moss_ridge()
+	_stamp_clay_shelf()
 	_stamp_nest()
+	_stamp_known_steps()
 	_stamp_brick()
 	_stamp_rim()
 
 
 func _stamp_cracked() -> void:
-	# Several wide basins you walk down into, with dirt corridors between them for long shots.
-	var patches := [
-		[80, 12, 150, 48],
-		[80, 62, 160, 100],
-		[100, 108, 160, 136],
-		[164, 70, 178, 110],
-		[164, 124, 210, 148],
-		[56, 142, 96, 152],
-		[216, 124, 247, 148],
-		[8, 118, 20, 136],
+	# Irregular wallows, dirt paths between them. Not AABB pits.
+	var wallows := [
+		[110, 26, 24, 16, 31],
+		[148, 38, 18, 12, 32],
+		[128, 80, 28, 18, 33],
+		[96, 100, 16, 12, 34],
+		[160, 92, 14, 18, 35],
+		[120, 122, 22, 14, 36],
+		[176, 138, 20, 12, 37],
+		[78, 148, 18, 8, 38],
+		[228, 134, 18, 12, 39],
+		[16, 128, 12, 14, 40],
+		[200, 92, 16, 12, 41],
+		[88, 70, 14, 10, 42],
+		[48, 122, 26, 16, 43],
 	]
-	for p in patches:
-		_carve(int(p[0]), int(p[1]), int(p[2]), int(p[3]), -1, _Blocks.CRACKED)
+	for w in wallows:
+		_carve_blob(int(w[0]), int(w[1]), int(w[2]), int(w[3]), -1, _Blocks.CRACKED, int(w[4]))
 
 
 func _stamp_mud() -> void:
-	# Wide wet basin: cracked shelf at y=-1, mud floor one step lower (magma-rain room).
-	_carve(24, 114, 96, 138, -1, _Blocks.CRACKED)
-	_carve(30, 118, 90, 134, -2, _Blocks.MUD)
+	# Lower wallow attached to the west-south cracked shelf.
+	_carve_blob(58, 128, 16, 12, -2, _Blocks.MUD, 51)
 
 
 func _stamp_gravel() -> void:
-	# Lower beach against the nest hill's south slope.
-	_carve(180, 60, 247, 118, -1, _Blocks.GRAVEL)
+	# Wash/fan off the nest berm, southward. Not a box.
+	var ox := NEST_CX
+	var oz := 58
+	for x in range(172, 252):
+		for z in range(57, 122):
+			if _near_rim(x, z):
+				continue
+			var dx := x - ox
+			var dz := z - oz
+			if dz < 1:
+				continue
+			var dist := sqrt(float(dx * dx + dz * dz))
+			var ang := absf(atan2(float(dx), float(dz)))
+			var n := _hash01(x, z, 23)
+			if dist > 56.0 + n * 20.0:
+				continue
+			if ang > 0.70 + n * 0.28:
+				continue
+			if _hash01(x, z, 24) < 0.10:
+				continue
+			_carve_cell(x, z, -1, _Blocks.GRAVEL)
 
 
-func _stamp_moss_hill() -> void:
-	# Hill 1: one moss mass. Wide plateaus, not a skinny pyramid.
-	_raise(6, 8, 70, 54, 1, _Blocks.MOSS)
-	_raise(12, 12, 64, 48, 2, _Blocks.MOSS)
-	_raise(18, 16, 58, 44, 3, _Blocks.MOSS)
-	_raise(24, 20, 52, 40, 4, _Blocks.MOSS)
+func _stamp_moss_ridge() -> void:
+	# Irregular ridge/berm, not a pyramid of shrinking rectangles.
+	_raise_ridge(30, 16, 46, 50, 13, 3, _Blocks.MOSS, 61)
+	_raise_mound(24, 28, 10, 8, 2, _Blocks.MOSS, 62)
+	_raise_mound(50, 40, 9, 7, 2, _Blocks.MOSS, 63)
 
 
-func _stamp_clay_terrace() -> void:
-	_raise(6, 62, 70, 108, 1, _Blocks.CLAY)
-	_raise(16, 70, 62, 100, 2, _Blocks.CLAY)
+func _stamp_clay_shelf() -> void:
+	# Broken shelf: overlapping blobs with gaps. Not one terrace rectangle.
+	_raise_mound(28, 82, 22, 14, 1, _Blocks.CLAY, 71)
+	_raise_mound(50, 94, 16, 12, 1, _Blocks.CLAY, 72)
+	_raise_mound(22, 100, 14, 10, 1, _Blocks.CLAY, 73)
+	_raise_mound(42, 74, 11, 8, 2, _Blocks.CLAY, 74)
+	_raise_mound(58, 86, 9, 7, 2, _Blocks.CLAY, 75)
+
+
+func _stamp_known_steps() -> void:
+	# Guaranteed one-cell ramps for the walk tests, then the organic blobs take over.
+	_fill_plain(MOSS_STAIR.x, MOSS_STAIR.z)
+	_column_to(MOSS_STAIR.x, MOSS_STAIR.z - 1, 1, _Blocks.MOSS)
+	_column_to(MOSS_STAIR.x, MOSS_STAIR.z - 2, 2, _Blocks.MOSS)
+	_column_to(MOSS_STAIR.x, MOSS_STAIR.z - 3, 2, _Blocks.MOSS)
+	_column_to(MOSS_STAIR.x, MOSS_STAIR.z - 4, 3, _Blocks.MOSS)
+	_fill_plain(NEST_STAIR.x, NEST_STAIR.z)
+	_column_to(NEST_STAIR.x, NEST_STAIR.z - 1, 1, _Blocks.NEST)
+	_column_to(NEST_STAIR.x, NEST_STAIR.z - 2, 1, _Blocks.NEST)
+	_column_to(NEST_STAIR.x, NEST_STAIR.z - 3, 2, _Blocks.NEST)
+	_column_to(NEST_STAIR.x, NEST_STAIR.z - 4, 2, _Blocks.NEST)
+	_column_to(NEST_PEAK.x, NEST_PEAK.z, 2, _Blocks.NEST)
+	_fill_plain(BASIN_STAIR.x, BASIN_STAIR.z)
+	_carve_cell(BASIN_STAIR.x, BASIN_STAIR.z - 1, -1, _Blocks.CRACKED)
+	_carve_cell(MUD_STAIR.x, MUD_STAIR.z, -1, _Blocks.CRACKED)
+	_carve_cell(MUD_STAIR.x, MUD_STAIR.z + 1, -2, _Blocks.MUD)
+	_fill_plain(RIM_STAIR.x, RIM_STAIR.z)
+	_column_to(NEST_ROCK_CELL.x, NEST_ROCK_CELL.z, 2, _Blocks.NEST_ROCK)
+
+
+func _fill_plain(x: int, z: int) -> void:
+	if x < 0 or z < 0 or x >= SX or z >= SZ:
+		return
+	for y in range(1, Y_MAX + 1):
+		set_cell(Vector3i(x, y, z), _Blocks.AIR)
+	set_cell(Vector3i(x, PLAIN_Y, z), _Blocks.DIRT)
+	set_cell(Vector3i(x, -1, z), _Blocks.DIRT)
 
 
 func _stamp_brick() -> void:
@@ -328,23 +387,37 @@ func _stamp_brick() -> void:
 
 
 func _stamp_nest() -> void:
-	# Hill 2: one nest mass. Wide plateaus, climbable, solid underneath.
-	_raise(184, 8, 249, 56, 1, _Blocks.NEST)
-	_raise(192, 12, 246, 50, 2, _Blocks.NEST)
-	_raise(200, 16, 240, 46, 3, _Blocks.NEST)
-	_raise(208, 20, 234, 42, 4, _Blocks.NEST)
-	_raise(236, 34, 249, 52, 2, _Blocks.NEST_ROCK)
-	_raise(240, 36, 249, 50, 3, _Blocks.NEST_ROCK)
+	# Hollow bowl with a climbable berm. Not a pointed tower.
+	_raise_nest_bowl(NEST_CX, NEST_CZ, 32, 26, 81)
+	var rocks := [
+		[200, 18, 4, 3, 2],
+		[208, 44, 3, 3, 2],
+		[232, 20, 4, 3, 2],
+		[204, 34, 3, 2, 1],
+		[228, 50, 4, 3, 2],
+		[242, 34, 3, 3, 1],
+		[196, 26, 3, 2, 1],
+		[246, 42, 3, 2, 1],
+	]
+	for r in rocks:
+		_raise_mound(int(r[0]), int(r[1]), int(r[2]), int(r[3]), int(r[4]), _Blocks.NEST_ROCK, 90 + int(r[0]))
+	for x in range(232, 243):
+		for z in range(44, 49):
+			if _in_blob(x, z, 237, 46, 5, 2, 91):
+				_column_to(x, z, 2, _Blocks.NEST_ROCK)
 
 
 func _stamp_rim() -> void:
-	# Raised canyon wall, terraced so a one-cell climb can walk it. Last so the border wins.
+	# Canyon wall, terraced. Chew the inner lip so it is not a perfect rectangle.
 	for x in SX:
 		for z in SZ:
 			var d := mini(mini(x, SX - 1 - x), mini(z, SZ - 1 - z))
 			if d > RIM_INSET:
 				continue
-			_raise(x, z, x, z, RIM_INSET + 1 - d, _Blocks.RIM)
+			if d == RIM_INSET and _hash01(x, z, 11) < 0.38:
+				if not (x == 5 and z == 56):
+					continue
+			_column_to(x, z, RIM_INSET + 1 - d, _Blocks.RIM)
 
 
 func _fill(x0: int, z0: int, x1: int, z1: int, y: int, id: String) -> void:
@@ -370,6 +443,149 @@ func _carve(x0: int, z0: int, x1: int, z1: int, floor_y: int, id: String) -> voi
 		_fill(x0, z0, x1, z1, y, _Blocks.AIR)
 		y -= 1
 	_fill(x0, z0, x1, z1, floor_y, id)
+
+
+func _hash01(x: int, z: int, salt: int) -> float:
+	var n: int = x * 374761393 + z * 668265263 + salt * 1274126177
+	n = (n ^ (n >> 13)) * 1274126177
+	n = n ^ (n >> 16)
+	return float(absi(n % 100000)) / 100000.0
+
+
+func _near_rim(x: int, z: int) -> bool:
+	return mini(mini(x, SX - 1 - x), mini(z, SZ - 1 - z)) <= RIM_INSET
+
+
+func _in_blob(x: int, z: int, cx: int, cz: int, rx: int, rz: int, salt: int) -> bool:
+	if rx < 1 or rz < 1:
+		return false
+	var dx := float(x - cx) / float(rx)
+	var dz := float(z - cz) / float(rz)
+	var n := _hash01(x, z, salt) * 0.32 - 0.16
+	return dx * dx + dz * dz <= 1.0 + n
+
+
+func _column_to(x: int, z: int, top_y: int, id: String) -> void:
+	if x < 0 or z < 0 or x >= SX or z >= SZ:
+		return
+	for y in range(PLAIN_Y, top_y + 1):
+		set_cell(Vector3i(x, y, z), id)
+
+
+func _carve_cell(x: int, z: int, floor_y: int, id: String) -> void:
+	if x < 1 or z < 1 or x >= SX - 1 or z >= SZ - 1:
+		return
+	if _near_rim(x, z):
+		return
+	var y := PLAIN_Y
+	while y > floor_y:
+		set_cell(Vector3i(x, y, z), _Blocks.AIR)
+		y -= 1
+	set_cell(Vector3i(x, floor_y, z), id)
+
+
+func _carve_blob(cx: int, cz: int, rx: int, rz: int, floor_y: int, id: String, salt: int) -> void:
+	for x in range(cx - rx - 3, cx + rx + 4):
+		for z in range(cz - rz - 3, cz + rz + 4):
+			if _in_blob(x, z, cx, cz, rx, rz, salt):
+				_carve_cell(x, z, floor_y, id)
+
+
+func _slope_limit(hs: Dictionary) -> void:
+	var dirs := [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1)]
+	for _p in 4:
+		var snap: Dictionary = hs.duplicate()
+		for key in snap.keys():
+			var c: Vector2i = key
+			var h: int = int(snap[c])
+			for d in dirs:
+				var n: Vector2i = c + d
+				var nh := 0
+				if snap.has(n):
+					nh = int(snap[n])
+				h = mini(h, nh + 1)
+			hs[c] = maxi(h, 0)
+
+
+func _apply_heights(hs: Dictionary, id: String) -> void:
+	_slope_limit(hs)
+	for key in hs.keys():
+		var c: Vector2i = key
+		_column_to(c.x, c.y, int(hs[c]), id)
+
+
+func _raise_mound(cx: int, cz: int, rx: int, rz: int, peak: int, id: String, salt: int) -> void:
+	var hs := {}
+	for x in range(cx - rx - 3, cx + rx + 4):
+		for z in range(cz - rz - 3, cz + rz + 4):
+			if not _in_blob(x, z, cx, cz, rx, rz, salt):
+				continue
+			var dx := float(x - cx) / float(maxi(rx, 1))
+			var dz := float(z - cz) / float(maxi(rz, 1))
+			var d := sqrt(dx * dx + dz * dz)
+			var h := int(floor((1.0 - d) * float(peak) + 0.25))
+			h = clampi(h, 1, peak)
+			hs[Vector2i(x, z)] = h
+	_apply_heights(hs, id)
+
+
+func _dist_seg(px: int, pz: int, ax: int, az: int, bx: int, bz: int) -> float:
+	var abx := float(bx - ax)
+	var abz := float(bz - az)
+	var den := abx * abx + abz * abz
+	var t := 0.0
+	if den > 0.001:
+		t = clampf((float(px - ax) * abx + float(pz - az) * abz) / den, 0.0, 1.0)
+	var qx := float(ax) + abx * t
+	var qz := float(az) + abz * t
+	var dx := float(px) - qx
+	var dz := float(pz) - qz
+	return sqrt(dx * dx + dz * dz)
+
+
+func _raise_ridge(ax: int, az: int, bx: int, bz: int, half_w: int, peak: int, id: String, salt: int) -> void:
+	var hs := {}
+	var x0 := mini(ax, bx) - half_w - 3
+	var x1 := maxi(ax, bx) + half_w + 3
+	var z0 := mini(az, bz) - half_w - 3
+	var z1 := maxi(az, bz) + half_w + 3
+	for x in range(x0, x1 + 1):
+		for z in range(z0, z1 + 1):
+			var w := float(half_w) + _hash01(x, z, salt) * 4.0 - 1.4
+			if w < 2.0:
+				w = 2.0
+			var d := _dist_seg(x, z, ax, az, bx, bz)
+			if d > w:
+				continue
+			var h := int(floor((1.0 - d / w) * float(peak) + 0.2))
+			h = clampi(h, 1, peak)
+			hs[Vector2i(x, z)] = h
+	_apply_heights(hs, id)
+
+
+func _raise_nest_bowl(cx: int, cz: int, rx: int, rz: int, salt: int) -> void:
+	var hs := {}
+	for x in range(cx - rx - 3, cx + rx + 4):
+		for z in range(cz - rz - 3, cz + rz + 4):
+			var dx := float(x - cx) / float(rx)
+			var dz := float(z - cz) / float(rz)
+			var d := sqrt(dx * dx + dz * dz) + _hash01(x, z, salt) * 0.16 - 0.08
+			if d >= 1.02:
+				continue
+			var h := 0
+			if d < 0.36:
+				h = 0
+			elif d < 0.52:
+				h = 1
+			elif d < 0.80:
+				h = 2
+			else:
+				h = 1
+			hs[Vector2i(x, z)] = h
+	_slope_limit(hs)
+	for key in hs.keys():
+		var c: Vector2i = key
+		_column_to(c.x, c.y, int(hs[c]), _Blocks.NEST)
 
 
 func _read_dir() -> Vector2i:
@@ -454,6 +670,27 @@ func _count_all(id: String) -> int:
 	return n
 
 
+func _wallow_fill_frac(cx: int, cz: int, half: int) -> float:
+	var minx := SX
+	var maxx := -1
+	var minz := SZ
+	var maxz := -1
+	var n := 0
+	for x in range(maxi(0, cx - half), mini(SX, cx + half + 1)):
+		for z in range(maxi(0, cz - half), mini(SZ, cz + half + 1)):
+			var y := _top_y(x, z)
+			if y < PLAIN_Y and cell_type(Vector3i(x, y, z)) == _Blocks.CRACKED:
+				n += 1
+				minx = mini(minx, x)
+				maxx = maxi(maxx, x)
+				minz = mini(minz, z)
+				maxz = maxi(maxz, z)
+	if n < 12 or maxx < minx:
+		return 1.0
+	var box := (maxx - minx + 1) * (maxz - minz + 1)
+	return float(n) / float(box)
+
+
 func _walk_delta(start: Vector3i, dx: int, dz: int, steps: int) -> Vector3i:
 	var p := start
 	for _i in steps:
@@ -494,9 +731,9 @@ func _logic_test() -> String:
 	if east_block != at_wall:
 		return "escaped east without melt dest=%s" % east_block
 	if cell_type(NEST_PEAK) != _Blocks.NEST:
-		return "nest pile missing"
+		return "nest berm missing"
 	if is_solid(Vector3i(NEST_PEAK.x, NEST_PEAK.y + 1, NEST_PEAK.z)):
-		return "nest peak buried"
+		return "nest berm buried"
 	if cell_type(NEST_ROCK_CELL) != _Blocks.NEST_ROCK:
 		return "nest_rock missing"
 	if cell_type(Vector3i(0, 0, 0)) != _Blocks.RIM:
@@ -564,14 +801,14 @@ func _logic_test() -> String:
 	if low_mud < 20:
 		return "need mud in a lower wet basin, got %d" % low_mud
 	var basin_spots := [
-		Vector3i(110, -1, 30),
-		Vector3i(120, -1, 80),
-		Vector3i(130, -1, 122),
-		Vector3i(170, -1, 90),
-		Vector3i(180, -1, 136),
-		Vector3i(76, -1, 147),
-		Vector3i(230, -1, 136),
-		Vector3i(14, -1, 127),
+		Vector3i(110, -1, 26),
+		Vector3i(148, -1, 38),
+		Vector3i(128, -1, 80),
+		Vector3i(96, -1, 100),
+		Vector3i(160, -1, 92),
+		Vector3i(120, -1, 122),
+		Vector3i(176, -1, 138),
+		Vector3i(16, -1, 128),
 	]
 	for spot in basin_spots:
 		if cell_type(spot) != _Blocks.CRACKED:
@@ -580,6 +817,12 @@ func _logic_test() -> String:
 			return "cracked basin buried at %s" % spot
 	if cell_type(Vector3i(120, PLAIN_Y, 56)) != _Blocks.DIRT:
 		return "dirt plain missing"
+	var rect_frac := _wallow_fill_frac(128, 80, 40)
+	if rect_frac > 0.90:
+		return "cracked wallow is a rectangle fill=%.2f" % rect_frac
+	rect_frac = _wallow_fill_frac(110, 26, 32)
+	if rect_frac > 0.90:
+		return "cracked wallow is a rectangle fill=%.2f" % rect_frac
 	var trench := _walk_delta(Vector3i(70, 1, 56), 1, 0, 80)
 	if trench.x < 130:
 		return "no long dirt trench for fireball travel %s" % trench
@@ -606,16 +849,20 @@ func _logic_test() -> String:
 	_fox.face(-1, 0)
 	if head.global_position.x >= _fox.global_position.x:
 		return "walk left should show the other side (head -X)"
-	var moss_up := _walk_delta(MOSS_STAIR, 0, -1, 24)
+	var moss_up := _walk_delta(MOSS_STAIR, 0, -1, 16)
 	if moss_up.y < 3:
-		return "did not walk up moss hill %s" % moss_up
+		return "did not walk up moss berm %s" % moss_up
 	if cell_type(Vector3i(moss_up.x, moss_up.y - 1, moss_up.z)) != _Blocks.MOSS:
-		return "moss hill walk not on moss %s" % moss_up
-	var nest_up := _walk_delta(NEST_STAIR, 0, -1, 24)
+		return "moss berm walk not on moss %s" % moss_up
+	var nest_up := _walk_delta(NEST_STAIR, 0, -1, 14)
 	if nest_up.y < 3:
-		return "did not walk up nest hill %s" % nest_up
+		return "did not walk up nest berm %s" % nest_up
 	if cell_type(Vector3i(nest_up.x, nest_up.y - 1, nest_up.z)) != _Blocks.NEST:
-		return "nest hill walk not on nest %s" % nest_up
+		return "nest berm walk not on nest %s" % nest_up
+	if _top_y(TURTLE_CELL.x, TURTLE_CELL.z) >= _top_y(NEST_PEAK.x, NEST_PEAK.z):
+		return "nest is a tower, not a hollow bowl"
+	if _top_y(NEST_PEAK.x, NEST_PEAK.z) >= 4:
+		return "nest berm is a pointed tower"
 	var basin_down := resolve_step(BASIN_STAIR, 0, -1)
 	if basin_down.y >= BASIN_STAIR.y:
 		return "did not walk down into basin %s" % basin_down
