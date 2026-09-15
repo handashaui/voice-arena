@@ -1,32 +1,52 @@
 class_name BlockCatalog
 extends RefCounted
 
-## Named 3D cell types. One English id, one texture, one cube (melted is a slab).
+## Named 3D cell types. One English id, one SNES albedo, one cube (melted is a slab).
+## Ids: docs/map.md. Textures: res://assets/blocks/<id>.png, nearest-neighbor.
 const AIR := "air"
 const DIRT := "dirt"
 const CRACKED := "cracked"
 const MUD := "mud"
 const BRICK := "brick"
-const MELTED := "melted"
 const NEST := "nest"
 const NEST_ROCK := "nest_rock"
 const RIM := "rim"
+const CLAY := "clay"
+const GRAVEL := "gravel"
+const MOSS := "moss"
+const MELTED := "melted"
+const SCORCH := "scorch"
+const RUBBLE := "rubble"
 
 const ALL: PackedStringArray = [
-	AIR, DIRT, CRACKED, MUD, BRICK, MELTED, NEST, NEST_ROCK, RIM,
+	AIR, DIRT, CRACKED, MUD, BRICK, NEST, NEST_ROCK, RIM, CLAY, GRAVEL, MOSS,
+	MELTED, SCORCH, RUBBLE,
 ]
+
+## Ten terrain regions on the valley. Captain walks these.
+const TERRAINS: PackedStringArray = [
+	DIRT, CRACKED, MUD, BRICK, NEST, NEST_ROCK, RIM, CLAY, GRAVEL, MOSS,
+]
+
+## Skill leftovers. In the library so melt (and later skills) can write them. Not biomes.
+const STATES: PackedStringArray = [MELTED, SCORCH, RUBBLE]
 
 const TEX_DIR := "res://assets/blocks"
 
 const _FALLBACK := {
 	DIRT: Color(0.66, 0.52, 0.35),
 	CRACKED: Color(0.52, 0.38, 0.24),
-	MUD: Color(0.28, 0.22, 0.14),
+	MUD: Color(0.28, 0.32, 0.16),
 	BRICK: Color(0.74, 0.40, 0.26),
-	MELTED: Color(0.22, 0.10, 0.07),
 	NEST: Color(0.82, 0.64, 0.36),
 	NEST_ROCK: Color(0.64, 0.58, 0.50),
-	RIM: Color(0.36, 0.24, 0.16),
+	RIM: Color(0.28, 0.18, 0.12),
+	CLAY: Color(0.78, 0.70, 0.58),
+	GRAVEL: Color(0.48, 0.46, 0.42),
+	MOSS: Color(0.46, 0.52, 0.28),
+	MELTED: Color(0.18, 0.10, 0.08),
+	SCORCH: Color(0.14, 0.12, 0.11),
+	RUBBLE: Color(0.62, 0.38, 0.24),
 }
 
 var _item := {}
@@ -80,12 +100,14 @@ func _make_mesh(id: String) -> Mesh:
 func _make_mat(id: String) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	mat.metallic = 0.0
 	mat.albedo_texture = _tex_for(id)
-	mat.roughness = 0.18 if id == MELTED else (0.42 if id == MUD else 0.88)
+	mat.roughness = 0.22 if id == MELTED else (0.55 if id == MUD else 0.96)
 	if id == MELTED:
 		mat.emission_enabled = true
 		mat.emission = Color(0.85, 0.28, 0.05)
-		mat.emission_energy_multiplier = 0.55
+		mat.emission_energy_multiplier = 0.45
 	return mat
 
 

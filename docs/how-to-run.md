@@ -64,8 +64,9 @@ Do not use `tools/play.sh` or `tools/run.py` for this path.
 
 One Godot window. No mic, no agent, no tutorial autoplay.
 Skips the poster and C-ring select.
-Opens the 3D named-block valley idle so the captain can walk.
+Opens the super-large 3D named-block valley idle so the captain can walk the ten terrain regions.
 WASD or arrows step; Space or E melts the brick in front.
+No other skills on this path.
 
 ```
 tools/run_world.sh
