@@ -1,13 +1,8 @@
-# Skill plates (3D yard)
+# Skill occupancy (3D yard)
 
-SNES pixel spell plates for `game/skills3d.gd`.
-Nearest-neighbor. Magenta keyed to alpha.
+Occupied cells ARE the skill. Hitbox = those cells.
+Visuals are extra cubes or slabs on the occupied cells, using the same
+nearest-neighbor block textures as `game/assets/blocks/` (`melted`).
 
-| File | Skill |
-| --- | --- |
-| `fireball.png` | fireball |
-| `dash.png` | flame_dash |
-| `magma.png` | magma_fall |
-| `flame.png` | fire_line / cell fire |
-| `bite.png` | flame_bite |
-| `ward.png` | heat_ward |
+`game/fx3d.gd` paints one BoxMesh per `Vector3i`.
+No painted lightning, no spark quads, no irregular plates.
