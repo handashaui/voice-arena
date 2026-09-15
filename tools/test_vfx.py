@@ -274,18 +274,16 @@ def source_checks() -> None:
     ok("magma_pool is blobs+particles, not a ColorRect")
 
     world = (ROOT / "game" / "world.gd").read_text(encoding="utf-8")
-    if 'name = "Cap"' not in world or 'name = "Face"' not in world:
-        fail("earth wall visual missing Cap/Face 3/4 box")
-    if 'name = "Side"' not in world:
-        fail("east/west walls missing side face")
-    if "scale:y" not in world:
-        fail("rise tween must grow face height")
+    if "attach_wall_stamp" not in world and 'name = "Stamp"' not in world:
+        fail("earth wall visual missing lookbook wall stamp")
+    if "scale:y" not in world and "rest_scale" not in world:
+        fail("rise tween must grow wall stamp height")
     clip = _func_body(world, "func _start_kit_clip")
     if "set_bars_visible(false)" not in clip:
         fail("kit clip must hide HP/MP bars")
     if 'set_display_name("Kitsu")' in clip:
         fail("kit clip must not show a Kitsu name plaque")
-    ok("kit clip hides bars and name; walls are 3/4 boxes")
+    ok("kit clip hides bars and name; walls stamp lookbook parts")
 
 
 def ensure_imported() -> None:

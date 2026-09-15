@@ -13,7 +13,7 @@ Proves:
   - stop zeros velocity
   - a fireball overlapping e1 reduces hp or stuns
   - magma or dash changes an earth_wall state
-  - nest/swamp/boulder are 3/4 brick pieces, not Line2D ellipses
+  - nest/swamp/boulder are stamped lookbook parts, not Line2D ellipses
 
 Usage:
   python3 tools/test_tutorial.py
@@ -122,8 +122,10 @@ def source_checks() -> None:
     valley = (ROOT / "game" / "valley_map.gd").read_text(encoding="utf-8")
     if "Line2D.new(" in valley or "Polygon2D.new(" in valley:
         fail("valley_map nest pieces must not be Line2D / Polygon2D placeholders")
-    if "attach_brick_box" not in valley:
-        fail("nest / swamp / boulder pad must use 3/4 brick boxes")
+    if "attach_stamp" not in valley or "res://assets/map" not in valley:
+        fail("nest / swamp / boulder pad must stamp lookbook parts")
+    if "valley-rest" in valley:
+        fail("do not import valley-rest.png as the arena texture")
     if "_oval_sprite" in valley:
         fail("valley_map must not draw nest/swamp/boulder as ellipses")
     creature = (ROOT / "game" / "creature.gd").read_text(encoding="utf-8")

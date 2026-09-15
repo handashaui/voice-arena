@@ -5,8 +5,10 @@ Proves:
   - scene loads (hello_ok + state)
   - named markers present on state.payload.markers
   - four pocket earth_wall objects, all intact
+  - lookbook parts are stamped (nest, nest_rock, many lowland, rim, boulder pad)
   - no magma-cave water/stalactite/covers
   - c1 in pocket, e1 at nest
+  - tools/run_map.sh is Godot-only watch (no mic, no tutorial)
 
 Usage:
   python3 tools/test_map.py
@@ -142,6 +144,28 @@ def live_checks(bus) -> None:
         fail("e1 should idle at nest, state=%s" % e1.get("state"))
     ok("c1 in pocket %s  e1 at nest %s" % (c1.get("pos"), e1.get("pos")))
 
+    if "nest" not in objs:
+        fail("nest object missing have=%s" % list(objs))
+    if objs["nest"].get("kind") != "nest":
+        fail("nest kind=%s" % objs["nest"])
+    if "nest_rock" not in objs:
+        fail("nest_rock object missing")
+    if "boulder_zone" not in objs:
+        fail("boulder_zone object missing")
+    boulder = markers["boulder_zone"]
+    nest = markers["nest"]
+    bdx = float(boulder[0]) - float(nest[0])
+    bdy = float(boulder[1]) - float(nest[1])
+    if (bdx * bdx + bdy * bdy) ** 0.5 > 280.0:
+        fail("boulder pad %s should sit near nest %s" % (boulder, nest))
+    lows = [i for i in objs if str(i).startswith("lowland-")]
+    if len(lows) < 8:
+        fail("want many lowland stamps, got %s" % lows)
+    rims = [i for i in objs if str(i).startswith("rim-")]
+    if len(rims) < 8:
+        fail("want rim stamps along the edge, got %s" % rims)
+    ok("stamps nest/rock/pad + %d lowland + %d rim" % (len(lows), len(rims)))
+
 
 def ensure_imported() -> None:
     cache = ROOT / "game" / ".godot" / "global_script_class_cache.cfg"
@@ -162,7 +186,44 @@ def ensure_imported() -> None:
     ok("godot class cache ready")
 
 
+def source_checks() -> None:
+    valley = (ROOT / "game" / "valley_map.gd").read_text(encoding="utf-8")
+    world = (ROOT / "game" / "world.gd").read_text(encoding="utf-8")
+    sh = (ROOT / "tools" / "run_map.sh").read_text(encoding="utf-8")
+    how = (ROOT / "docs" / "how-to-run.md").read_text(encoding="utf-8")
+    if "valley-rest" in valley or "valley-rest" in world:
+        fail("do not import map/valley-rest.png as the arena texture")
+    rest = ROOT / "game" / "assets" / "map" / "valley-rest.png"
+    if rest.is_file():
+        fail("game/assets/map must not contain valley-rest.png")
+    parts_dir = ROOT / "game" / "assets" / "map"
+    needed = ("wall.png", "nest.png", "nest-rock.png", "lowland.png", "boulder-pad.png", "rim.png")
+    missing = [n for n in needed if not (parts_dir / n).is_file()]
+    if missing:
+        fail("missing keyed map parts %s" % missing)
+    for name in needed:
+        path = parts_dir / name
+        with path.open("rb") as f:
+            hdr = f.read(26)
+        if len(hdr) < 26 or hdr[25] != 6:
+            fail("%s is not RGBA (chroma-key to alpha)" % name)
+    if "play.sh" in sh or "run.py" in sh:
+        fail("run_map.sh must not launch play.sh or run.py")
+    if "--tutorial" in sh:
+        fail("run_map.sh must not autoplay the tutorial")
+    if "--skip-boot" not in sh or "--map-watch" not in sh:
+        fail("run_map.sh must pass --skip-boot --map-watch")
+    if "tools/run_map.sh" not in how:
+        fail("docs/how-to-run.md must document tools/run_map.sh")
+    if "attach_stamp" not in valley or "object_specs" not in valley:
+        fail("valley_map must stamp lookbook parts as named nodes")
+    if "Line2D.new(" in valley or "Polygon2D.new(" in valley:
+        fail("valley_map nest pieces must not be Line2D / Polygon2D placeholders")
+    ok("map source: keyed parts, no full-map illustration, Godot-only watch")
+
+
 def main() -> None:
+    source_checks()
     ensure_imported()
     proc = bd.spawn_game(str(ROOT), "stdio", 9080)
     try:

@@ -20,7 +20,7 @@ tools/play.sh --stack dashscope
 
 The window is the game server (`ws://127.0.0.1:9080`).
 Microphone, VAD, ASR, LLM, and TTS live in the controller, not in Godot.
-Windowed boot is poster (Hey Kitsu!) then C 环形 select, then the code-drawn dry-dirt valley.
+Windowed boot is poster (Hey Kitsu!) then C 环形 select, then the stamped dry-dirt valley.
 Speak after the line `mic open, listening`.
 「把火球和铁抓合成我的招」 learns a player-owned skill (saved in `data/combos.json`); later 「放我的招」 casts it.
 After a fight ends, Kitsu stores the player's orders plus what happened in `data/memory.json` and recalls a prior line next time (HUD: `Kitsu remembers`).
@@ -43,6 +43,19 @@ Silence is expected.
 
 ```
 tools/run_tutorial.sh
+```
+
+Do not use `tools/play.sh` or `tools/run.py` for this path.
+
+## Map watch
+
+One Godot window. No mic, no agent, no tutorial autoplay.
+Skips the poster and C-ring select.
+Opens on the whole valley and idles so you can judge the stamped lookbook parts.
+Silence is expected.
+
+```
+tools/run_map.sh
 ```
 
 Do not use `tools/play.sh` or `tools/run.py` for this path.

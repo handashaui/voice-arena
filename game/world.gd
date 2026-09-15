@@ -111,6 +111,7 @@ var _beat := ""
 var _cli_beat := ""
 var _trainer_parked := false
 var _tutorial := false
+var _map_watch := false
 var _subtitle: Label = null
 var _tutorial_node: Node = null
 
@@ -131,6 +132,7 @@ func _ready() -> void:
 	_parse_cam_test()
 	_parse_beat()
 	_parse_tutorial()
+	_parse_map_watch()
 	_spawn_creatures()
 	_spawn_trainer()
 	_spawn_valley_objects()
@@ -146,6 +148,8 @@ func _ready() -> void:
 		_start_kit_clip()
 	elif _tutorial:
 		_start_tutorial()
+	elif _map_watch:
+		_start_map_watch()
 	else:
 		play_beat(_cli_beat if _cli_beat != "" else "meet")
 
@@ -180,7 +184,7 @@ func _build_arena() -> void:
 	map.z_as_relative = false
 	add_child(map)
 	_arena_map = map
-	printerr("va-bus: valley map 1280x720 code-drawn")
+	printerr("va-bus: valley map 1280x720 stamped parts")
 	var cam := Camera2D.new()
 	cam.name = "ArenaCam"
 	cam.enabled = true
@@ -296,7 +300,7 @@ func _want_boot() -> bool:
 		return false
 	for a in OS.get_cmdline_user_args():
 		var s := str(a)
-		if s == "--skip-boot" or s == "--loco-demo" or s == "--cam-test" or s == "--tutorial" or s.begins_with("--kit-clip") or s.begins_with("--beat"):
+		if s == "--skip-boot" or s == "--loco-demo" or s == "--cam-test" or s == "--tutorial" or s == "--map-watch" or s.begins_with("--kit-clip") or s.begins_with("--beat"):
 			return false
 	return true
 
@@ -428,6 +432,55 @@ func _parse_tutorial() -> void:
 			_tutorial = true
 	if str(OS.get_environment("VA_TUTORIAL")).to_lower() in ["1", "true", "yes", "on"]:
 		_tutorial = true
+
+
+func _parse_map_watch() -> void:
+	for a in OS.get_cmdline_user_args():
+		var s := str(a)
+		if s == "--map-watch" or s.begins_with("--map-watch="):
+			_map_watch = true
+	if str(OS.get_environment("VA_MAP_WATCH")).to_lower() in ["1", "true", "yes", "on"]:
+		_map_watch = true
+
+
+func _start_map_watch() -> void:
+	_map_watch = true
+	_boss_ai = false
+	match_live = true
+	_park_trainer()
+	play_cam("full_arena")
+	tutorial_sleep_turtle()
+	for eid in ["c1", BOSS_ID]:
+		var c = creatures.get(eid)
+		if c and c.has_method("set_bars_visible"):
+			c.set_bars_visible(false)
+	if _hud:
+		_hud.visible = false
+	if _subtitle:
+		_subtitle.visible = false
+	printerr("va-bus: map-watch idle full valley")
+	call_deferred("_map_watch_dump")
+
+
+func _map_watch_dump() -> void:
+	var path := str(OS.get_environment("VA_MAP_DUMP")).strip_edges()
+	if path == "":
+		return
+	await get_tree().create_timer(0.85).timeout
+	var vp := get_viewport()
+	if vp == null:
+		return
+	var tex := vp.get_texture()
+	if tex == null:
+		return
+	var img := tex.get_image()
+	if img == null:
+		return
+	var err := img.save_png(path)
+	if err != OK:
+		printerr("va-bus: map dump failed %s err=%s" % [path, err])
+	else:
+		printerr("va-bus: map dump %s" % path)
 
 
 func _start_tutorial() -> void:
@@ -1793,6 +1846,40 @@ func _apply_interact(actor, obj: Dictionary, intent: String) -> void:
 		emit_world_event("object_changed", str(obj["state"]), {"object": oid, "pos": [rpos.x, rpos.y]})
 		on_hit_burst(rpos, false)
 		return
+	if kind == "nest":
+		var npos: Vector2 = obj["pos"]
+		obj["state"] = "look"
+		emit_world_event("object_changed", "look", {"object": oid, "pos": [npos.x, npos.y]})
+		return
+	if kind == "lowland":
+		if intent in ["drink", "wet"]:
+			_wet_object(obj)
+			if _arena_map:
+				_ValleyMapGD.apply_stamp_tex(obj.get("node"), "lowland-swamp-wet")
+		else:
+			var lpos: Vector2 = obj["pos"]
+			emit_world_event("object_changed", "look", {"object": oid, "pos": [lpos.x, lpos.y]})
+		return
+	if kind == "rim":
+		var rim_pos: Vector2 = obj["pos"]
+		if intent in ["smash", "hit"]:
+			obj["state"] = "smashed"
+			_ValleyMapGD.apply_stamp_tex(obj.get("node"), "rim-charge-cracked")
+			emit_world_event("object_changed", "smashed", {"object": oid, "pos": [rim_pos.x, rim_pos.y]})
+		else:
+			emit_world_event("object_changed", "look", {"object": oid, "pos": [rim_pos.x, rim_pos.y]})
+		return
+	if kind == "boulder":
+		var bpos: Vector2 = obj["pos"]
+		if intent in ["smash", "hit", ""]:
+			obj["state"] = "smashed"
+			if _arena_map and _arena_map.has_method("smash_pad"):
+				_arena_map.smash_pad()
+			emit_world_event("object_changed", "smashed", {"object": oid, "pos": [bpos.x, bpos.y]})
+			on_hit_burst(bpos, false)
+		else:
+			emit_world_event("object_changed", "look", {"object": oid, "pos": [bpos.x, bpos.y]})
+		return
 	if kind == "swamp":
 		if intent in ["drink", "wet"]:
 			_wet_object(obj)
@@ -1878,11 +1965,13 @@ func on_controller_bound(_actor: String) -> void:
 		if c1:
 			c1.learned = TUTORIAL_KIT.duplicate()
 		return
+	if _map_watch:
+		return
 	_try_open_match_cues()
 
 
 func _try_open_match_cues() -> void:
-	if _tutorial:
+	if _tutorial or _map_watch:
 		return
 	if _growled or not match_live or not _any_bound:
 		return
@@ -1955,27 +2044,95 @@ func _boulder_tex() -> Texture2D:
 
 
 func _spawn_valley_objects() -> void:
-	for spec in _ValleyMapGD.POCKET_WALLS:
-		_register_earth_wall(spec)
-	_register_object({
-		"id": "nest_rock",
-		"kind": "nest_rock",
-		"role": "nest_rock",
-		"pos": _ValleyMapGD.MARKERS["nest_rock"],
-		"radius": NEST_ROCK_RADIUS,
-		"state": "idle",
-		"visible": true,
-	})
-	_register_object({
-		"id": "boulder_zone",
-		"kind": "boulder",
-		"role": "boulder",
-		"pos": _ValleyMapGD.MARKERS["boulder_zone"],
-		"radius": BOSS_BOULDER_RADIUS,
-		"state": "idle",
-		"visible": true,
-	})
+	var specs: Array = []
+	if _arena_map and _arena_map.has_method("object_specs"):
+		specs = _arena_map.object_specs()
+	if specs.is_empty():
+		for spec in _ValleyMapGD.POCKET_WALLS:
+			_register_earth_wall(spec)
+		_register_object({
+			"id": "nest_rock",
+			"kind": "nest_rock",
+			"role": "nest_rock",
+			"pos": _ValleyMapGD.MARKERS["nest_rock"],
+			"radius": NEST_ROCK_RADIUS,
+			"state": "idle",
+			"visible": true,
+		})
+		_register_object({
+			"id": "boulder_zone",
+			"kind": "boulder",
+			"role": "boulder",
+			"pos": _ValleyMapGD.MARKERS["boulder_zone"],
+			"radius": BOSS_BOULDER_RADIUS,
+			"state": "idle",
+			"visible": true,
+		})
+	else:
+		for spec in specs:
+			_register_stamp_object(spec)
 	_rise_earth_walls()
+
+
+func _register_stamp_object(spec: Dictionary) -> Dictionary:
+	var oid := str(spec.get("id", ""))
+	if oid == "":
+		return {}
+	var node: Node2D = null
+	if _arena_map and _arena_map.has_method("stamp_node"):
+		node = _arena_map.stamp_node(oid)
+	var o := {
+		"id": oid,
+		"kind": str(spec.get("kind", "trigger")),
+		"role": str(spec.get("role", spec.get("kind", "trigger"))),
+		"pos": spec["pos"],
+		"radius": float(spec.get("radius", 16.0)),
+		"state": str(spec.get("state", "idle")),
+		"visible": true,
+		"blocking": bool(spec.get("blocking", false)),
+	}
+	if spec.has("size"):
+		o["size"] = spec["size"]
+	if node:
+		o["node"] = node
+		_add_stamp_collision(node, o)
+	_register_object(o)
+	return objects[oid]
+
+
+func _add_stamp_collision(n: Node2D, o: Dictionary) -> void:
+	if n == null or n.get_node_or_null("Body") != null:
+		return
+	var blocking := bool(o.get("blocking", false)) or str(o.get("kind", "")) == "earth_wall"
+	var sz: Vector2 = o.get("size", Vector2(float(o.get("radius", 16.0)) * 2.0, float(o.get("radius", 16.0)) * 2.0))
+	if blocking:
+		var body := StaticBody2D.new()
+		body.name = "Body"
+		body.collision_layer = 4
+		body.collision_mask = 0
+		body.add_to_group("wall")
+		body.set_meta("oid", str(o["id"]))
+		body.set_meta("eid", str(o["id"]))
+		var cs := CollisionShape2D.new()
+		var rect := RectangleShape2D.new()
+		rect.size = sz
+		cs.shape = rect
+		body.add_child(cs)
+		n.add_child(body)
+		return
+	var area := Area2D.new()
+	area.name = "Body"
+	area.collision_layer = 8
+	area.collision_mask = 0
+	area.monitorable = true
+	area.monitoring = false
+	area.set_meta("oid", str(o["id"]))
+	var cs2 := CollisionShape2D.new()
+	var rect2 := RectangleShape2D.new()
+	rect2.size = sz
+	cs2.shape = rect2
+	area.add_child(cs2)
+	n.add_child(area)
 
 
 func _register_earth_wall(spec: Dictionary) -> Dictionary:
@@ -2031,13 +2188,13 @@ func _make_object_node(o: Dictionary) -> Node2D:
 		body.add_child(cs)
 		n.add_child(body)
 	elif kind == "swamp":
-		# Basin brick lives on ValleyMap. Object node is the interact handle.
+		# Wet lowland stamps live on ValleyMap. Object node is the interact handle.
 		pass
 	elif kind == "boulder":
-		# Pad brick lives on ValleyMap.
+		# Smash-mark stamp lives on ValleyMap.
 		pass
-	elif kind == "nest_rock":
-		# Nest rock brick lives on ValleyMap.
+	elif kind == "nest_rock" or kind == "nest" or kind == "lowland" or kind == "rim":
+		# Lookbook stamps live on ValleyMap.
 		pass
 	elif kind == "water":
 		n.add_child(_oval_sprite(r * 2.2, r * 1.25, Color(0.22, 0.45, 0.72, 0.72)))
@@ -2083,7 +2240,7 @@ func _tick_object_visuals() -> void:
 			continue
 		node.visible = bool(o.get("visible", true))
 		if str(o.get("kind", "")) == "earth_wall":
-			# Cap/face/side tweens own melted and gap looks. Do not paint an orange slab.
+			# Stamp / rise tween owns melted and gap looks. Do not paint an orange slab.
 			continue
 		if str(o.get("state", "")) == "smashed":
 			node.modulate = Color(0.55, 0.55, 0.55, 0.7)
@@ -2629,10 +2786,13 @@ func _set_earth_wall_state(obj: Dictionary, state: String) -> void:
 		if body:
 			body.collision_layer = 0 if open else 4
 			body.set_deferred("collision_layer", 0 if open else 4)
+		_ValleyMapGD.apply_stamp_tex(node, _ValleyMapGD.wall_tex_stem(state))
 		if state == "melted":
 			PixelVfx.melt_bricks(self, node)
 		elif state == "gap":
 			PixelVfx.gap_bricks(self, node)
+		elif state == "smashed":
+			PixelVfx.smash_bricks(self, node)
 	var pos: Vector2 = obj["pos"]
 	emit_world_event("object_changed", state, {"object": str(obj["id"]), "pos": [pos.x, pos.y]})
 	if str(obj.get("id", "")) == "pocket-wall-e" and state in ["melted", "gap"]:
@@ -2653,47 +2813,12 @@ func _wall_side(oid: String) -> String:
 
 
 func _build_earth_wall_visual(n: Node2D, sz: Vector2, side: String) -> void:
-	var cap := Sprite2D.new()
-	cap.name = "Cap"
-	cap.texture = PixelVfx.wall_tex(sz, 0.0, false)
-	cap.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	cap.centered = true
-	cap.z_index = 0
-	n.add_child(cap)
-	var face_h := _ValleyMapGD.WALL_FACE_N
-	var face_w := sz.x
-	match side:
-		"s":
-			face_h = _ValleyMapGD.WALL_FACE_S
-			face_w = sz.x + _ValleyMapGD.WALL_SIDE_PX * 2.0
-		"n":
-			face_h = _ValleyMapGD.WALL_FACE_N
-			face_w = sz.x
-		"e", "w":
-			face_h = _ValleyMapGD.WALL_FACE_END
-			face_w = sz.x
-	var face := Sprite2D.new()
-	face.name = "Face"
-	face.texture = PixelVfx.wall_tex(Vector2(face_w, face_h), 0.32, true)
-	face.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	face.centered = false
-	face.position = Vector2(-face_w * 0.5, sz.y * 0.5)
-	face.z_index = 2
-	n.add_child(face)
-	if side == "e" or side == "w":
-		var side_w: float = _ValleyMapGD.WALL_SIDE_PX
-		var side_h: float = sz.y + _ValleyMapGD.WALL_FACE_END
-		var side_spr := Sprite2D.new()
-		side_spr.name = "Side"
-		side_spr.texture = PixelVfx.wall_tex(Vector2(side_w, side_h), 0.18, true)
-		side_spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		side_spr.centered = false
-		if side == "w":
-			side_spr.position = Vector2(-sz.x * 0.5 - side_w, -sz.y * 0.5)
-		else:
-			side_spr.position = Vector2(sz.x * 0.5, -sz.y * 0.5)
-		side_spr.z_index = 1
-		n.add_child(side_spr)
+	if n.get_node_or_null("Stamp") != null:
+		return
+	_ValleyMapGD.attach_wall_stamp(n, side)
+	# Keep a south-face height so kit-clip / VFX checks still see a 3/4 box.
+	n.set_meta("wall_size", sz)
+	n.set_meta("wall_side", side)
 
 
 func _east_wall_open() -> bool:
@@ -2703,6 +2828,16 @@ func _east_wall_open() -> bool:
 
 
 func _reset_earth_wall_visual(n: Node2D) -> void:
+	if n == null:
+		return
+	_ValleyMapGD.apply_stamp_tex(n, "wall")
+	var spr := n.get_node_or_null("Stamp") as Sprite2D
+	if spr:
+		spr.modulate = Color.WHITE
+		if spr.has_meta("rest_scale"):
+			spr.scale = spr.get_meta("rest_scale")
+		else:
+			spr.scale = Vector2.ONE
 	for child_name in ["Cap", "Face", "Side"]:
 		var s = n.get_node_or_null(child_name)
 		if s:
@@ -2742,11 +2877,18 @@ func _rise_earth_walls() -> void:
 func _rise_earth_wall_node(node: Node) -> void:
 	if node == null:
 		return
+	var stamp := node.get_node_or_null("Stamp") as Sprite2D
 	var cap := node.get_node_or_null("Cap")
 	var face := node.get_node_or_null("Face")
 	var side_n := node.get_node_or_null("Side")
 	var tw := create_tween()
 	tw.set_parallel(true)
+	if stamp:
+		var rest: Vector2 = stamp.get_meta("rest_scale") if stamp.has_meta("rest_scale") else stamp.scale
+		stamp.scale = Vector2(rest.x, rest.y * 0.06)
+		stamp.modulate.a = 0.55
+		tw.tween_property(stamp, "scale", rest, 0.62).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(stamp, "modulate:a", 1.0, 0.22)
 	if cap:
 		cap.scale = Vector2(1.0, 0.35)
 		cap.modulate.a = 0.55

@@ -177,8 +177,10 @@ Measured (headless, this PR):
 
 ## Valley map / 岩龟 Boulder
 
-The live 1280x720 room is a **code-drawn** dry-dirt valley (`game/valley_map.gd`).
-No JPEG floor.
+The live 1280x720 room is a **stamped** dry-dirt valley (`game/valley_map.gd`).
+Floor dirt is tiled in code.
+Props are lookbook parts under `game/assets/map/` (chroma-keyed PNG), not one generated illustration.
+Do not import `docs/design/arena/map/valley-rest.png` as the arena texture.
 Named markers are Node2D children; `state.payload.markers` reports `[x,y]`.
 Props ride `state.payload.objects[]`, not `entities`.
 Boulder is `e1`, a rule-driven rock turtle in `game/world.gd` `_tick_boss`. Do not drive it with `runtime/trainer.py`.
@@ -194,7 +196,7 @@ Headless proof: `python3 tools/test_turtle.py`.
 | `nest` | (980, 360) | Nest heart. `e1` spawn. |
 | `nest_rock` | (1060, 430) | Nest rock. Marker plus `objects[]` row. A charge that hits it stuns. |
 | `lowland` | (480, 600) | Low ground, further down than pocket, no overlap. |
-| `boulder_zone` | (760, 220) | Falling-stone mark. |
+| `boulder_zone` | (1120, 500) | Flat smash-mark beside the nest. |
 | `rim` | (640, 48) | Valley rim. |
 
 | Id | kind | Live pos | size (collision) | Role |
@@ -205,10 +207,10 @@ Headless proof: `python3 tools/test_turtle.py`.
 | `pocket-wall-e` | `earth_wall` | (299, 400) | 18×166 | East pocket wall, `intact`. Spans full outer height. Cap + side face. |
 
 Collision thickness is 18 px.
-Visuals are a 3/4 box: brick TOP cap (the 18 px thickness) plus a SOUTH FACE.
-South face is **48 px** in screen y (`WALL_FACE_S`, band 40-56) so you cannot casually see over the near wall.
-North face is 10 px (far cap).
-East/west add a 12 px side face and a 48 px south stub so corners stay closed.
+Visuals stamp the lookbook `wall` part (same sprite, rotated/placed) around that cap.
+`WALL_FACE_S` 48 px is the south visual height band (40-56).
+North face stays thinner.
+East/west rotate the same wall part.
 N/S span the outer box and W/E span the outer box, so every corner is an 18×18 overlap.
 No walk-out gap. Collision is on from t=0; the rise tween grows **face height**, not a squashed flat stamp.
 States: `intact` / `gap` / `melted` / `smashed`.

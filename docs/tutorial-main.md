@@ -44,15 +44,15 @@ Flame dash aims into an existing earth wall so it cuts a `gap`.
 - `turtle.sleep()` at the nest.
   Hits are live (`ignore_hits` stays false).
 - `turtle.charge(nest_rock)` into the existing nest rock. No new cage wall.
-- `turtle.swamp(lowland)` wets the brick basin.
-- `turtle.boulder(boulder_zone)` smashes the brick pad.
+- `turtle.swamp(lowland)` wets the stamped lowland patches.
+- `turtle.boulder(boulder_zone)` smashes the smash-mark pad beside the nest.
 - `turtle.shell()` / `turtle.peek()` / `turtle.fall()`
 
 ## Map pieces
 
-Nest, nest rock, swamp basin, and boulder pad use the same 3/4 brick box as the pocket earth walls (`game/valley_map.gd`).
-Cracks are stamped into the dirt floor.
-They are not `Line2D` strokes, polygons, or tint ellipses.
+Nest, nest rock, lowland patches, boulder pad, and rim are lookbook parts stamped by `game/valley_map.gd`.
+Floor dirt is tiled.
+They are not `Line2D` strokes, polygons, tint ellipses, or one generated full-map PNG.
 
 ## tutorial_main()
 

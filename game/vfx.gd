@@ -331,6 +331,7 @@ static func heat_ward(host: Node2D, secs: float) -> Node2D:
 static func melt_bricks(host: Node, wall: Node2D) -> void:
 	if host == null or wall == null:
 		return
+	var stamp := wall.get_node_or_null("Stamp")
 	var cap := wall.get_node_or_null("Cap")
 	var face := wall.get_node_or_null("Face")
 	var side := wall.get_node_or_null("Side")
@@ -339,6 +340,8 @@ static func melt_bricks(host: Node, wall: Node2D) -> void:
 		return
 	var tw := tree.create_tween()
 	tw.set_parallel(true)
+	if stamp:
+		tw.tween_property(stamp, "modulate", Color(1.0, 0.42, 0.12, 0.92), 0.32)
 	if cap:
 		tw.tween_property(cap, "modulate", Color(1.0, 0.32, 0.06, 0.88), 0.38)
 		tw.tween_property(cap, "scale", Vector2(1.02, 0.62), 0.48).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
@@ -356,6 +359,7 @@ static func melt_bricks(host: Node, wall: Node2D) -> void:
 static func gap_bricks(host: Node, wall: Node2D) -> void:
 	if host == null or wall == null:
 		return
+	var stamp := wall.get_node_or_null("Stamp")
 	var cap := wall.get_node_or_null("Cap")
 	var face := wall.get_node_or_null("Face")
 	var side := wall.get_node_or_null("Side")
@@ -364,6 +368,8 @@ static func gap_bricks(host: Node, wall: Node2D) -> void:
 		return
 	var tw := tree.create_tween()
 	tw.set_parallel(true)
+	if stamp:
+		tw.tween_property(stamp, "modulate", Color(0.78, 0.58, 0.42, 0.92), 0.22)
 	if cap:
 		tw.tween_property(cap, "modulate", Color(0.62, 0.44, 0.30, 0.72), 0.22)
 		tw.tween_property(cap, "scale:y", 0.55, 0.28)
@@ -418,7 +424,7 @@ static func soften_bricks(n: Node2D) -> void:
 	if n == null:
 		return
 	var wet := Color(0.34, 0.42, 0.22, 1.0)
-	for child_name in ["Cap", "Face", "Side", "Well"]:
+	for child_name in ["Stamp", "Cap", "Face", "Side", "Well"]:
 		var s = n.get_node_or_null(child_name)
 		if s:
 			s.modulate = wet
@@ -431,7 +437,7 @@ static func soften_bricks(n: Node2D) -> void:
 static func dry_bricks(n: Node2D) -> void:
 	if n == null:
 		return
-	for child_name in ["Cap", "Face", "Side", "Well"]:
+	for child_name in ["Stamp", "Cap", "Face", "Side", "Well"]:
 		var s = n.get_node_or_null(child_name)
 		if s:
 			s.modulate = Color(0.78, 0.62, 0.40, 1.0)
