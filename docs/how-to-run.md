@@ -60,6 +60,20 @@ tools/run_map.sh
 
 Do not use `tools/play.sh` or `tools/run.py` for this path.
 
+## 3D valley
+
+One Godot window. No mic, no agent, no tutorial autoplay.
+Skips the poster and C-ring select.
+Opens the 3D named-block valley idle so the captain can walk.
+WASD or arrows step; Space or E melts the brick in front.
+
+```
+tools/run_world.sh
+```
+
+The 2D stamped map stays on `tools/run_map.sh` as reference.
+Do not use that as this watch path.
+
 Inject one spoken line without the mic (still needs the game window):
 
 ```

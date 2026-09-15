@@ -19,7 +19,7 @@ Arena props ride `state.payload.objects[]` (`kind` in `water|trigger|hidden|eart
 The live room is a stamped dry-dirt valley (`game/valley_map.gd`): tiled floor plus lookbook parts in `game/assets/map/` (chroma-keyed PNG). Do not import `map/valley-rest.png` as the arena texture.
 Named markers: `pocket` `yard` `nest` `nest_rock` `lowland` `boulder_zone` `rim` (pixels in `docs/params.md`); `state.payload.markers` reports them.
 Pocket spawns four `kind=earth_wall` (`pocket-wall-n/s/e/w`, `intact`) that fully enclose the pit (N/S 176×18, W/E 18×166, corners overlap, collision on).
-Visuals stamp the same `wall` part, rotated/placed. Rest map also stamps one nest hollow, a lying nest rock, many walkable `lowland-*` patches, one smash-mark `boulder_zone` near the nest, and `rim-*` along the edge. Floor dirt is not an object. Watch: `tools/run_map.sh`. Rise tween grows stamp height.
+Visuals stamp the same `wall` part, rotated/placed. Rest map also stamps one nest hollow, a lying nest rock, many walkable `lowland-*` patches, one smash-mark `boulder_zone` near the nest, and `rim-*` along the edge. Floor dirt is not an object. The 2D stamped map stays as reference (`tools/run_map.sh`); do not delete it. Live 3D named-block valley: `tools/run_world.sh` (`game/world3d.tscn`, GridMap cells in `game/blocks.gd`). Headless: `tools/test_world.sh`. Rise tween grows stamp height.
 Kitsu visual `BODY_PX` 38 (hit radius 18) so she reads as a creature in the cell.
 `magma_fall` wells pixel blobs/particles from the feet and melts the near wall as bricks; do not use a ColorRect slab.
 `flame_dash` that touches a wall sets `gap`; a `fireball` dies on an intact wall (pixel spark burst) and does not pass through.
@@ -59,7 +59,8 @@ TTS plays on the same duplex stream as capture: mute/ignore mic frames while pla
 Captain play command is `tools/play.sh` (Godot window + voice controller).
 The Godot window has no mic; speech lives in the Python controller (`tools/run.py --bus ws`).
 Engine combat lab (no mic, no agent): `tools/run_tutorial.sh` skips boot, opens the whole valley, and runs `game/tutorial_main.gd`. `plan_when` feeds `tools/if_charge_dodge.py`. No `turtle.enclose()`, no desktop files. Feel proof: `python3 tools/test_tutorial.py`.
-Map watch (Godot only, idle): `tools/run_map.sh` skips boot, no tutorial autoplay, camera on the whole valley.
+Map watch (Godot only, idle 2D stamps, reference): `tools/run_map.sh` skips boot, no tutorial autoplay, camera on the whole valley.
+3D valley watch (Godot only, idle walk): `tools/run_world.sh` skips boot, opens `game/world3d.tscn`. WASD/arrows step, Space/E melts the brick in front. No mic, no `play.sh`.
 Details: `docs/how-to-run.md`.
 `tools/run_game.sh` / `tools/run.py` are internals.
 `environment.yml` creates the Python 3.12 `voice-arena` conda env; launchers prefer an activated non-base conda env. `tools/setup.sh` remains the `.venv` fallback (system `/usr/bin/python3` is 3.9).
@@ -71,7 +72,7 @@ Launch: `.venv/bin/python tools/run.py --bus ws` or `--bus stdio`.
 `--stack current|fast|dashscope` loads `configs/stacks/` (default `current`).
 Captain play: `tools/play.sh --stack current`, `--stack fast`, or `DASHSCOPE_API_KEY=... tools/play.sh --stack dashscope`.
 `tools/play.sh --check` dry-checks the two-process contract and arena map load.
-Arena floor is tiled dirt; props are stamped lookbook parts in `game/valley_map.gd` (1280x720). Camera recipes: `game/camera_director.gd`. Headless: `python3 tools/test_cam.py`. Watch: `tools/run_map.sh`.
+Arena floor is tiled dirt; props are stamped lookbook parts in `game/valley_map.gd` (1280x720). Camera recipes: `game/camera_director.gd`. Headless: `python3 tools/test_cam.py`. 2D stamp watch (reference): `tools/run_map.sh`. 3D grid valley: `tools/run_world.sh`.
 Swap stack: `docs/techstack.md`. Live probe: `.venv/bin/python tools/probe_stack.py --stack fast`.
 Each persona has one female and one male voice under `persona_voices` (声优 character-acting, not photoreal).
 Stdio spawn uses `tools/run_game.sh`, so Godot 4.7.2 need not be on `PATH`.
