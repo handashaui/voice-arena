@@ -64,7 +64,7 @@ Do not use `tools/play.sh` or `tools/run.py` for this path.
 
 One Godot window. No mic, no agent, no tutorial autoplay.
 Skips the poster and C-ring select.
-Opens the super-large 3D named-block valley idle so the captain can walk the ten terrain regions.
+Opens the vast 3D named-block valley (256 x 160) idle so the captain can walk hills, basins, and the ten soils on those landforms. Thunderbolt-scale skills have travel room.
 WASD or arrows step; Space or E melts the brick in front.
 No other skills on this path.
 

@@ -27,7 +27,7 @@ source_find() {
   exit 1
 }
 GODOT_BIN="$(source_find)"
-out="$("${GODOT_BIN}" --headless --audio-driver Dummy --quit-after 8 --path "${ROOT}/game" res://world3d.tscn -- --skip-boot --world-test 2>&1)"
+out="$("${GODOT_BIN}" --headless --audio-driver Dummy --quit-after 20 --path "${ROOT}/game" res://world3d.tscn -- --skip-boot --world-test 2>&1)"
 printf '%s\n' "$out"
 if printf '%s\n' "$out" | grep -q 'WORLD3D_OK'; then
   exit 0

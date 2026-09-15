@@ -27,7 +27,8 @@ func _box(node_name: String, size: Vector3, pos: Vector3, color: Color) -> void:
 	mesh.size = size
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
-	mat.roughness = 0.8
+	mat.roughness = 0.96
+	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	mesh.material = mat
 	mi.mesh = mesh
 	mi.position = pos
@@ -42,7 +43,8 @@ func _sphere(node_name: String, radius: float, height: float, pos: Vector3, colo
 	mesh.height = height
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
-	mat.roughness = 0.65
+	mat.roughness = 0.96
+	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	mesh.material = mat
 	mi.mesh = mesh
 	mi.position = pos

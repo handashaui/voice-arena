@@ -1,7 +1,7 @@
 # Block textures
 
 One albedo PNG per 3D cell type. English filenames.
-Nearest-neighbor in Godot (`TEXTURE_FILTER_NEAREST`).
+Nearest-neighbor in Godot. Cube shader `game/block.gdshader` lights faces (bright top, dark sides, corner AO). Soils are not one brightness.
 Do not regenerate with `tools/gen_block_tex.py`.
 
 Ten terrain regions on the valley:
