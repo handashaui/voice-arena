@@ -32,6 +32,40 @@ const TERRAINS: PackedStringArray = [
 const STATES: PackedStringArray = [MELTED, SCORCH, RUBBLE]
 
 const TEX_DIR := "res://assets/blocks"
+const _SHADER := preload("res://block.gdshader")
+
+# Soils are not one brightness. Hills/plains sit in the sun; basins and far rim sit in shade.
+const _VALUE_GAIN := {
+	DIRT: 1.08,
+	CLAY: 1.22,
+	MOSS: 0.90,
+	NEST: 1.02,
+	NEST_ROCK: 0.74,
+	GRAVEL: 0.66,
+	CRACKED: 0.50,
+	MUD: 0.36,
+	RIM: 0.32,
+	BRICK: 0.92,
+	MELTED: 0.70,
+	SCORCH: 0.40,
+	RUBBLE: 0.70,
+}
+
+const _PAIR_TINT := {
+	DIRT: Color(1.06, 0.94, 0.76),
+	CLAY: Color(1.14, 1.02, 0.70),
+	MOSS: Color(0.90, 0.98, 0.68),
+	NEST: Color(1.10, 0.92, 0.68),
+	NEST_ROCK: Color(0.80, 0.76, 0.90),
+	GRAVEL: Color(0.78, 0.74, 0.84),
+	CRACKED: Color(0.70, 0.60, 0.80),
+	MUD: Color(0.52, 0.56, 0.46),
+	RIM: Color(0.56, 0.46, 0.70),
+	BRICK: Color(1.06, 0.74, 0.60),
+	MELTED: Color(1.0, 0.7, 0.5),
+	SCORCH: Color(0.6, 0.5, 0.55),
+	RUBBLE: Color(0.95, 0.75, 0.62),
+}
 
 const _FALLBACK := {
 	DIRT: Color(0.66, 0.52, 0.35),
@@ -97,17 +131,18 @@ func _make_mesh(id: String) -> Mesh:
 	return box
 
 
-func _make_mat(id: String) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-	mat.metallic = 0.0
-	mat.albedo_texture = _tex_for(id)
-	mat.roughness = 0.22 if id == MELTED else (0.55 if id == MUD else 0.96)
+func _make_mat(id: String) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = _SHADER
+	mat.set_shader_parameter("albedo_tex", _tex_for(id))
+	mat.set_shader_parameter("value_gain", float(_VALUE_GAIN.get(id, 1.0)))
+	mat.set_shader_parameter("pair_tint", _PAIR_TINT.get(id, Color.WHITE))
 	if id == MELTED:
-		mat.emission_enabled = true
-		mat.emission = Color(0.85, 0.28, 0.05)
-		mat.emission_energy_multiplier = 0.45
+		mat.set_shader_parameter("emit_color", Color(0.85, 0.28, 0.05))
+		mat.set_shader_parameter("emit_energy", 0.45)
+	else:
+		mat.set_shader_parameter("emit_color", Color.BLACK)
+		mat.set_shader_parameter("emit_energy", 0.0)
 	return mat
 
 

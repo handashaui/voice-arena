@@ -21,11 +21,11 @@ const POCKET_Z0 := 142
 const POCKET_Z1 := 148
 const WALL_H := 3
 const SOUTH_WALL_H := 2
-const NEST_STAIR := Vector3i(222, 1, 53)
-const NEST_PEAK := Vector3i(222, 4, 29)
+const NEST_STAIR := Vector3i(222, 1, 57)
+const NEST_PEAK := Vector3i(221, 4, 31)
 const NEST_ROCK_CELL := Vector3i(244, 3, 43)
-const TURTLE_CELL := Vector3i(222, 5, 29)
-const MOSS_STAIR := Vector3i(36, 1, 51)
+const TURTLE_CELL := Vector3i(221, 5, 31)
+const MOSS_STAIR := Vector3i(36, 1, 55)
 const BASIN_STAIR := Vector3i(120, 1, 101)
 const MUD_STAIR := Vector3i(60, 0, 117)
 const RIM_STAIR := Vector3i(6, 1, 56)
@@ -35,6 +35,8 @@ var _catalog = _Blocks.new()
 var _grid: GridMap
 var _fox
 var _cam: Camera3D
+var _env: Environment
+var _sun: DirectionalLight3D
 var _hud: Label
 var _status: Label
 var _testing := false
@@ -164,23 +166,38 @@ func _build_world() -> void:
 
 
 func _setup_env() -> void:
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.55, 0.72, 0.88)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.92, 0.84, 0.70)
-	env.ambient_light_energy = 0.62
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	# Lookbook cube-shader-canyon: peach sky, cool fill, warm sun, far layer fog.
+	_env = Environment.new()
+	_env.background_mode = Environment.BG_COLOR
+	_env.background_color = Color(0.88, 0.70, 0.58)
+	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	_env.ambient_light_color = Color(0.40, 0.34, 0.52)
+	_env.ambient_light_energy = 0.24
+	_env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	_env.tonemap_exposure = 0.92
+	_env.fog_enabled = true
+	_env.fog_light_color = Color(0.66, 0.54, 0.60)
+	_env.fog_density = 0.0032
+	_env.fog_aerial_perspective = 0.72
+	_env.fog_sun_scatter = 0.10
+	_env.fog_sky_affect = 0.40
+	var windowed := DisplayServer.get_name() != "headless"
+	_env.ssao_enabled = windowed
+	_env.ssao_radius = 2.2
+	_env.ssao_intensity = 2.4
+	_env.ssao_power = 1.6
 	var we := WorldEnvironment.new()
-	we.environment = env
+	we.environment = _env
 	add_child(we)
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-50.0, 32.0, 0.0)
-	sun.light_energy = 0.92
-	sun.light_color = Color(1.0, 0.96, 0.88)
-	sun.shadow_enabled = DisplayServer.get_name() != "headless"
-	sun.directional_shadow_max_distance = 400.0
-	add_child(sun)
+	_sun = DirectionalLight3D.new()
+	_sun.rotation_degrees = Vector3(-32.0, 58.0, 0.0)
+	_sun.light_energy = 1.70
+	_sun.light_color = Color(1.0, 0.84, 0.52)
+	_sun.shadow_enabled = windowed
+	_sun.shadow_blur = 1.0
+	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	_sun.directional_shadow_max_distance = 400.0
+	add_child(_sun)
 
 
 func _setup_camera() -> void:
@@ -284,11 +301,11 @@ func _stamp_gravel() -> void:
 
 
 func _stamp_moss_hill() -> void:
-	# Hill 1: moss-covered terraced slope, 4 cells at the peak, solid underneath.
-	_raise(6, 8, 64, 50, 1, _Blocks.MOSS)
-	_raise(16, 14, 56, 42, 2, _Blocks.MOSS)
-	_raise(24, 20, 48, 36, 3, _Blocks.MOSS)
-	_raise(30, 24, 42, 32, 4, _Blocks.MOSS)
+	# Hill 1: one moss mass. Wide plateaus, not a skinny pyramid.
+	_raise(6, 8, 70, 54, 1, _Blocks.MOSS)
+	_raise(12, 12, 64, 48, 2, _Blocks.MOSS)
+	_raise(18, 16, 58, 44, 3, _Blocks.MOSS)
+	_raise(24, 20, 52, 40, 4, _Blocks.MOSS)
 
 
 func _stamp_clay_terrace() -> void:
@@ -311,13 +328,13 @@ func _stamp_brick() -> void:
 
 
 func _stamp_nest() -> void:
-	# Hill 2: climbable nest mound, terraced, peak 4 cells above the dirt plain.
-	_raise(190, 8, 249, 52, 1, _Blocks.NEST)
-	_raise(200, 14, 242, 44, 2, _Blocks.NEST)
-	_raise(210, 20, 234, 38, 3, _Blocks.NEST)
-	_raise(216, 24, 228, 34, 4, _Blocks.NEST)
-	_raise(238, 36, 249, 50, 2, _Blocks.NEST_ROCK)
-	_raise(240, 38, 249, 48, 3, _Blocks.NEST_ROCK)
+	# Hill 2: one nest mass. Wide plateaus, climbable, solid underneath.
+	_raise(184, 8, 249, 56, 1, _Blocks.NEST)
+	_raise(192, 12, 246, 50, 2, _Blocks.NEST)
+	_raise(200, 16, 240, 46, 3, _Blocks.NEST)
+	_raise(208, 20, 234, 42, 4, _Blocks.NEST)
+	_raise(236, 34, 249, 52, 2, _Blocks.NEST_ROCK)
+	_raise(240, 36, 249, 50, 3, _Blocks.NEST_ROCK)
 
 
 func _stamp_rim() -> void:
@@ -629,6 +646,39 @@ func _logic_test() -> String:
 		return "did not step up onto rim %s" % rim_up
 	if SX < 200 or SZ < 120:
 		return "map not vast enough for thunderbolt travel %dx%d" % [SX, SZ]
+	if _env == null:
+		return "missing environment"
+	if _env.background_color.b > _env.background_color.r:
+		return "sky is default blue"
+	if _env.ambient_light_color.b < _env.ambient_light_color.r:
+		return "ambient not cool shade"
+	if _env.ambient_light_energy > 0.45:
+		return "ambient washes out basin shadows"
+	if not _env.fog_enabled:
+		return "no far layer fog"
+	if _sun == null or _sun.light_energy < 1.2:
+		return "sun too weak"
+	var dirt_mesh := _grid.mesh_library.get_item_mesh(_catalog.item_id(_Blocks.DIRT))
+	if dirt_mesh == null or dirt_mesh.get_surface_count() < 1:
+		return "dirt mesh missing"
+	var dmat := dirt_mesh.surface_get_material(0)
+	if not (dmat is ShaderMaterial):
+		return "cubes not shader-lit"
+	var rim_mesh := _grid.mesh_library.get_item_mesh(_catalog.item_id(_Blocks.RIM))
+	var cracked_mesh := _grid.mesh_library.get_item_mesh(_catalog.item_id(_Blocks.CRACKED))
+	if rim_mesh == null or cracked_mesh == null:
+		return "rim or cracked mesh missing"
+	var rmat := rim_mesh.surface_get_material(0) as ShaderMaterial
+	var cmat := cracked_mesh.surface_get_material(0) as ShaderMaterial
+	if rmat == null or cmat == null:
+		return "rim/cracked not shader-lit"
+	var dirt_gain := float((dmat as ShaderMaterial).get_shader_parameter("value_gain"))
+	var rim_gain := float(rmat.get_shader_parameter("value_gain"))
+	var cracked_gain := float(cmat.get_shader_parameter("value_gain"))
+	if rim_gain >= dirt_gain:
+		return "rim not darker than dirt"
+	if cracked_gain >= dirt_gain:
+		return "basin soil as bright as dirt"
 	_fox.place(FOX_SPAWN)
 	_fox.face(0, 1)
 	return ""

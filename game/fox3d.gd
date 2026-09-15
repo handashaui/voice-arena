@@ -90,7 +90,8 @@ func _box(node_name: String, size: Vector3, pos: Vector3, color: Color) -> MeshI
 	mesh.size = size
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
-	mat.roughness = 0.72
+	mat.roughness = 0.96
+	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	mesh.material = mat
 	mi.mesh = mesh
