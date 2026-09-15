@@ -1,32 +1,35 @@
 extends Node3D
 
-## Super-large 3D named-block valley with real landform (hills / basins), not a painted floor.
+## Vast 3D named-block valley with real landform (hills / basins), not a painted floor.
 ## Soils are materials on those forms. WASD/arrows walk, Space/E melts brick in front.
 ## Watch: tools/run_world.sh (Godot only, --skip-boot). Not the 2D stamped map.
 const _Blocks := preload("res://blocks.gd")
 const _Fox3D := preload("res://fox3d.gd")
 const _Turtle3D := preload("res://turtle3d.gd")
 
-const SX := 112
-const SZ := 80
+# Vast enough for thunderbolt-scale travel: fire pillar, long fireball trench, wide magma rain.
+const SX := 256
+const SZ := 160
 const Y_MIN := -3
-const Y_MAX := 6
+const Y_MAX := 8
 const PLAIN_Y := 0
-const FOX_SPAWN := Vector3i(11, 2, 69)
-const POCKET_X0 := 8
-const POCKET_X1 := 14
-const POCKET_Z0 := 66
-const POCKET_Z1 := 72
+const RIM_INSET := 5
+const FOX_SPAWN := Vector3i(15, 2, 145)
+const POCKET_X0 := 12
+const POCKET_X1 := 18
+const POCKET_Z0 := 142
+const POCKET_Z1 := 148
 const WALL_H := 3
 const SOUTH_WALL_H := 2
-const NEST_STAIR := Vector3i(96, 1, 27)
-const NEST_PEAK := Vector3i(96, 4, 11)
-const NEST_ROCK_CELL := Vector3i(105, 3, 18)
-const TURTLE_CELL := Vector3i(96, 5, 11)
-const MOSS_STAIR := Vector3i(20, 1, 28)
-const BASIN_STAIR := Vector3i(46, 1, 41)
-const MUD_STAIR := Vector3i(28, 0, 51)
-const CAM_OFF := Vector3(12.0, 22.0, 24.0)
+const NEST_STAIR := Vector3i(222, 1, 53)
+const NEST_PEAK := Vector3i(222, 4, 29)
+const NEST_ROCK_CELL := Vector3i(244, 3, 43)
+const TURTLE_CELL := Vector3i(222, 5, 29)
+const MOSS_STAIR := Vector3i(36, 1, 51)
+const BASIN_STAIR := Vector3i(120, 1, 101)
+const MUD_STAIR := Vector3i(60, 0, 117)
+const RIM_STAIR := Vector3i(6, 1, 56)
+const CAM_OFF := Vector3(14.0, 26.0, 28.0)
 
 var _catalog = _Blocks.new()
 var _grid: GridMap
@@ -176,16 +179,16 @@ func _setup_env() -> void:
 	sun.light_energy = 0.92
 	sun.light_color = Color(1.0, 0.96, 0.88)
 	sun.shadow_enabled = DisplayServer.get_name() != "headless"
-	sun.directional_shadow_max_distance = 200.0
+	sun.directional_shadow_max_distance = 400.0
 	add_child(sun)
 
 
 func _setup_camera() -> void:
 	_cam = Camera3D.new()
 	_cam.name = "ValleyCam"
-	_cam.fov = 46.0
+	_cam.fov = 50.0
 	_cam.near = 0.05
-	_cam.far = 280.0
+	_cam.far = 520.0
 	add_child(_cam)
 	var look := Vector3(FOX_SPAWN.x + 0.5, 1.0, FOX_SPAWN.z + 0.5)
 	if _fox:
@@ -207,7 +210,7 @@ func _setup_hud() -> void:
 	_hud = Label.new()
 	_hud.position = Vector2(16, 12)
 	_hud.size = Vector2(1240, 40)
-	_hud.text = "3D valley   hills and basins   WASD/arrows walk   Space/E melt brick"
+	_hud.text = "vast 3D valley   hills and basins   WASD/arrows walk   Space/E melt brick"
 	layer.add_child(_hud)
 	_status = Label.new()
 	_status.position = Vector2(16, 680)
@@ -254,48 +257,48 @@ func _stamp_valley() -> void:
 
 
 func _stamp_cracked() -> void:
-	# Several basins you walk down into. Cracked is the floor of those hollows.
+	# Several wide basins you walk down into, with dirt corridors between them for long shots.
 	var patches := [
-		[40, 8, 54, 20],
-		[40, 28, 54, 40],
-		[42, 46, 54, 58],
-		[58, 34, 72, 46],
-		[58, 52, 72, 64],
-		[40, 64, 56, 76],
-		[84, 58, 102, 72],
-		[6, 56, 14, 60],
+		[80, 12, 150, 48],
+		[80, 62, 160, 100],
+		[100, 108, 160, 136],
+		[164, 70, 178, 110],
+		[164, 124, 210, 148],
+		[56, 142, 96, 152],
+		[216, 124, 247, 148],
+		[8, 118, 20, 136],
 	]
 	for p in patches:
 		_carve(int(p[0]), int(p[1]), int(p[2]), int(p[3]), -1, _Blocks.CRACKED)
 
 
 func _stamp_mud() -> void:
-	# Wet basin: cracked shelf at y=-1, mud floor one step lower.
-	_carve(16, 50, 40, 60, -1, _Blocks.CRACKED)
-	_carve(18, 52, 38, 58, -2, _Blocks.MUD)
+	# Wide wet basin: cracked shelf at y=-1, mud floor one step lower (magma-rain room).
+	_carve(24, 114, 96, 138, -1, _Blocks.CRACKED)
+	_carve(30, 118, 90, 134, -2, _Blocks.MUD)
 
 
 func _stamp_gravel() -> void:
 	# Lower beach against the nest hill's south slope.
-	_carve(76, 30, 106, 54, -1, _Blocks.GRAVEL)
+	_carve(180, 60, 247, 118, -1, _Blocks.GRAVEL)
 
 
 func _stamp_moss_hill() -> void:
 	# Hill 1: moss-covered terraced slope, 4 cells at the peak, solid underneath.
-	_raise(4, 4, 34, 26, 1, _Blocks.MOSS)
-	_raise(10, 8, 30, 22, 2, _Blocks.MOSS)
-	_raise(14, 10, 26, 18, 3, _Blocks.MOSS)
-	_raise(16, 12, 24, 16, 4, _Blocks.MOSS)
+	_raise(6, 8, 64, 50, 1, _Blocks.MOSS)
+	_raise(16, 14, 56, 42, 2, _Blocks.MOSS)
+	_raise(24, 20, 48, 36, 3, _Blocks.MOSS)
+	_raise(30, 24, 42, 32, 4, _Blocks.MOSS)
 
 
 func _stamp_clay_terrace() -> void:
-	_raise(4, 30, 32, 48, 1, _Blocks.CLAY)
-	_raise(8, 34, 28, 46, 2, _Blocks.CLAY)
+	_raise(6, 62, 70, 108, 1, _Blocks.CLAY)
+	_raise(16, 70, 62, 100, 2, _Blocks.CLAY)
 
 
 func _stamp_brick() -> void:
 	# Brick ruins sit on a one-cell rise. Pocket still traps; melt still opens a wall.
-	_raise(POCKET_X0, 64, 28, POCKET_Z1, 1, _Blocks.BRICK)
+	_raise(POCKET_X0, POCKET_Z0 - 2, 48, POCKET_Z1, 1, _Blocks.BRICK)
 	var wall0 := 2
 	for y in range(wall0, wall0 + WALL_H):
 		for x in range(POCKET_X0, POCKET_X1 + 1):
@@ -309,22 +312,22 @@ func _stamp_brick() -> void:
 
 func _stamp_nest() -> void:
 	# Hill 2: climbable nest mound, terraced, peak 4 cells above the dirt plain.
-	_raise(80, 4, 108, 26, 1, _Blocks.NEST)
-	_raise(84, 6, 106, 22, 2, _Blocks.NEST)
-	_raise(88, 8, 102, 18, 3, _Blocks.NEST)
-	_raise(92, 9, 100, 14, 4, _Blocks.NEST)
-	_raise(103, 16, 108, 22, 2, _Blocks.NEST_ROCK)
-	_raise(104, 17, 108, 21, 3, _Blocks.NEST_ROCK)
+	_raise(190, 8, 249, 52, 1, _Blocks.NEST)
+	_raise(200, 14, 242, 44, 2, _Blocks.NEST)
+	_raise(210, 20, 234, 38, 3, _Blocks.NEST)
+	_raise(216, 24, 228, 34, 4, _Blocks.NEST)
+	_raise(238, 36, 249, 50, 2, _Blocks.NEST_ROCK)
+	_raise(240, 38, 249, 48, 3, _Blocks.NEST_ROCK)
 
 
 func _stamp_rim() -> void:
-	# Raised valley wall, terraced so a one-cell climb can walk it. Last so the border wins.
+	# Raised canyon wall, terraced so a one-cell climb can walk it. Last so the border wins.
 	for x in SX:
 		for z in SZ:
 			var d := mini(mini(x, SX - 1 - x), mini(z, SZ - 1 - z))
-			if d > 3:
+			if d > RIM_INSET:
 				continue
-			_raise(x, z, x, z, 4 - d, _Blocks.RIM)
+			_raise(x, z, x, z, RIM_INSET + 1 - d, _Blocks.RIM)
 
 
 func _fill(x0: int, z0: int, x1: int, z1: int, y: int, id: String) -> void:
@@ -483,7 +486,7 @@ func _logic_test() -> String:
 		return "rim missing"
 	if cell_type(Vector3i(0, 4, 8)) != _Blocks.RIM:
 		return "rim wall missing"
-	if _top_y(0, 8) < 3:
+	if _top_y(0, 8) < 5:
 		return "rim is a painted edge, not a wall"
 	var cracked := _count_floor(_Blocks.CRACKED)
 	var mud := _count_floor(_Blocks.MUD)
@@ -508,8 +511,8 @@ func _logic_test() -> String:
 		return "need gravel region, got %d" % gravel
 	if moss < 20:
 		return "need moss region, got %d" % moss
-	if dirt < 20:
-		return "need dirt region, got %d" % dirt
+	if dirt < 400:
+		return "need dirt travel room, got %d" % dirt
 	if nest < 10:
 		return "need nest region, got %d" % nest
 	if nest_rock < 5:
@@ -544,22 +547,25 @@ func _logic_test() -> String:
 	if low_mud < 20:
 		return "need mud in a lower wet basin, got %d" % low_mud
 	var basin_spots := [
-		Vector3i(46, -1, 14),
-		Vector3i(46, -1, 34),
-		Vector3i(48, -1, 52),
-		Vector3i(64, -1, 40),
-		Vector3i(64, -1, 58),
-		Vector3i(48, -1, 70),
-		Vector3i(92, -1, 64),
-		Vector3i(10, -1, 58),
+		Vector3i(110, -1, 30),
+		Vector3i(120, -1, 80),
+		Vector3i(130, -1, 122),
+		Vector3i(170, -1, 90),
+		Vector3i(180, -1, 136),
+		Vector3i(76, -1, 147),
+		Vector3i(230, -1, 136),
+		Vector3i(14, -1, 127),
 	]
 	for spot in basin_spots:
 		if cell_type(spot) != _Blocks.CRACKED:
 			return "cracked basin missing at %s" % spot
 		if is_solid(Vector3i(spot.x, spot.y + 1, spot.z)):
 			return "cracked basin buried at %s" % spot
-	if cell_type(Vector3i(60, PLAIN_Y, 24)) != _Blocks.DIRT:
+	if cell_type(Vector3i(120, PLAIN_Y, 56)) != _Blocks.DIRT:
 		return "dirt plain missing"
+	var trench := _walk_delta(Vector3i(70, 1, 56), 1, 0, 80)
+	if trench.x < 130:
+		return "no long dirt trench for fireball travel %s" % trench
 	if _fox.has_billboard():
 		return "fox is a billboard"
 	if _cam.get_parent() == _fox:
@@ -583,12 +589,12 @@ func _logic_test() -> String:
 	_fox.face(-1, 0)
 	if head.global_position.x >= _fox.global_position.x:
 		return "walk left should show the other side (head -X)"
-	var moss_up := _walk_delta(MOSS_STAIR, 0, -1, 16)
+	var moss_up := _walk_delta(MOSS_STAIR, 0, -1, 24)
 	if moss_up.y < 3:
 		return "did not walk up moss hill %s" % moss_up
 	if cell_type(Vector3i(moss_up.x, moss_up.y - 1, moss_up.z)) != _Blocks.MOSS:
 		return "moss hill walk not on moss %s" % moss_up
-	var nest_up := _walk_delta(NEST_STAIR, 0, -1, 16)
+	var nest_up := _walk_delta(NEST_STAIR, 0, -1, 24)
 	if nest_up.y < 3:
 		return "did not walk up nest hill %s" % nest_up
 	if cell_type(Vector3i(nest_up.x, nest_up.y - 1, nest_up.z)) != _Blocks.NEST:
@@ -618,11 +624,11 @@ func _logic_test() -> String:
 	var climb := resolve_step(NEST_STAIR, 0, -1)
 	if climb.y <= NEST_STAIR.y:
 		return "did not step up onto nest %s" % climb
-	var rim_up := resolve_step(Vector3i(4, 1, 28), -1, 0)
+	var rim_up := resolve_step(RIM_STAIR, -1, 0)
 	if rim_up.y <= 1:
 		return "did not step up onto rim %s" % rim_up
-	if SX < 96 or SZ < 64:
-		return "map not super-large %dx%d" % [SX, SZ]
+	if SX < 200 or SZ < 120:
+		return "map not vast enough for thunderbolt travel %dx%d" % [SX, SZ]
 	_fox.place(FOX_SPAWN)
 	_fox.face(0, 1)
 	return ""
