@@ -23,7 +23,7 @@ const ALL: PackedStringArray = [
 	MELTED, SCORCH, RUBBLE,
 ]
 
-## Ten terrain regions on the valley. Captain walks these.
+## Ten soils painted onto valley landforms. Captain walks these.
 const TERRAINS: PackedStringArray = [
 	DIRT, CRACKED, MUD, BRICK, NEST, NEST_ROCK, RIM, CLAY, GRAVEL, MOSS,
 ]

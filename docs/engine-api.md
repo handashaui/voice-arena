@@ -147,7 +147,7 @@ agent 不能指挥 `e1`。
 窗口自己演完战斗引擎 lab：`tools/run_tutorial.sh`。
 `--skip-boot --tutorial`，开在整张谷，跑 `game/tutorial_main.gd`。
 只看拼好地图、不跑 lab：`tools/run_map.sh`（`--skip-boot --map-watch`，整张谷 idle）。
-3D 格子谷（超大，十种地形区域，能走、能爬巢、能熔一格砖）：`tools/run_world.sh`（`res://world3d.tscn`，`--skip-boot`）。格 id：`docs/map.md`。`melted`/`scorch`/`rubble` 是技能残留，不铺成地形。2D 拼图留作参考，不当这条 watch。
+3D 格子谷（超大，真的小山坡和低洼盆地，十种土铺在地貌上，能走、能爬巢、能熔一格砖）：`tools/run_world.sh`（`res://world3d.tscn`，`--skip-boot`）。格 id：`docs/map.md`。土是材料，地形是高低。`melted`/`scorch`/`rubble` 是技能残留，不铺成土。2D 拼图留作参考，不当这条 watch。
 技能和运动走现有 `move` / `stop` / `charge` / `rest` / `cast` / `interact`。
 `plan_when` 不是线动词：事件到了跑 `tools/if_charge_dodge.py`，再 `cast flame_dash`。
 `combine` 是工具队列（先 dash 再 fireball），不是技能融合。
