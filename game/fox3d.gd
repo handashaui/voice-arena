@@ -17,6 +17,8 @@ const NOSE := Color(0.12, 0.05, 0.04)
 var cell := Vector3i.ZERO
 var facing := Vector2i(0, 1)
 var moving := false
+var hp := 100.0
+var hp_max := 100.0
 
 var _from := Vector3.ZERO
 var _to := Vector3.ZERO
@@ -54,6 +56,10 @@ func build() -> void:
 func place(at: Vector3i) -> void:
 	cell = at
 	global_position = origin(at)
+
+
+func hurt(amt: float) -> void:
+	hp = maxf(0.0, hp - amt)
 
 
 func origin(at: Vector3i) -> Vector3:

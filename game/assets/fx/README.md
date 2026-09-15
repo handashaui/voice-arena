@@ -1,19 +1,8 @@
-# Skill plates (3D yard)
+# Skill occupancy (3D yard)
 
-SNES pixel spell plates for `game/skills3d.gd`.
-Landscape events (Thunderbolt scale), not stickers.
-Magenta keyed. Nearest-neighbor. No cube embers.
+Occupied cells ARE the skill. Hitbox = those cells.
+Visuals are extra cubes or slabs on the occupied cells, using the same
+nearest-neighbor block textures as `game/assets/blocks/` (`melted`).
 
-| File | Use |
-| --- | --- |
-| `fireball.png` | fireball core |
-| `comet.png` | homing fireball |
-| `trench.png` | flame_dash / fire_line |
-| `thunderbolt.png` | magma strike / burst |
-| `geyser.png` | magma geysers |
-| `lava.png` | magma storm floor |
-| `flame.png` | cell fire tongues |
-| `dash.png` | short dash tongue |
-| `bite.png` | flame_bite |
-| `ward.png` | heat_ward |
-| `spark.png` | pixel spark quads |
+`game/fx3d.gd` paints one BoxMesh per `Vector3i`.
+No painted lightning, no spark quads, no irregular plates.

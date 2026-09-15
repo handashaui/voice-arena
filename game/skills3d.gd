@@ -1,10 +1,11 @@
 extends Node3D
 
-## Small 3D skill yard. WASD/arrows grid-slide. Keys 1-6 fire the fox kit.
+## Small 3D skill yard. Occupied cells ARE the skill. Keys 1-6.
 ## Watch: tools/run_skills.sh (Godot only, --skip-boot). Not the valley picker.
 const _BlockCatalog := preload("res://blocks.gd")
 const _Fox3D := preload("res://fox3d.gd")
 const _Fx3D := preload("res://fx3d.gd")
+const _Turtle3D := preload("res://turtle3d.gd")
 
 const SX := 14
 const SZ := 12
@@ -16,6 +17,12 @@ const BALL_STEP_SEC := 0.10
 const DASH_STEP_SEC := 0.07
 const WARD_LIFE := 1.8
 const MAGMA_RAD := 2
+const DMG_DASH := 14.0
+const DMG_BALL := 16.0
+const DMG_MAGMA := 20.0
+const DMG_LINE := 8.0
+const DMG_BITE := 14.0
+const DMG_WARD := 8.0
 
 const DASH_BRICK := Vector3i(4, 1, 8)
 const BALL_WALL := Vector3i(4, 1, 6)
@@ -27,6 +34,7 @@ var _catalog: BlockCatalog = _BlockCatalog.new()
 var _fx: SkillFx3D = _Fx3D.new()
 var _grid: GridMap
 var _fox: Fox3D
+var _turtle: Turtle3D
 var _cam: Camera3D
 var _hud: Label
 var _status: Label
@@ -37,6 +45,7 @@ var _demo := false
 var _test_frames := 0
 var _logic_err := ""
 var _ball: Node3D
+var _occupied: Array = []
 
 
 func _ready() -> void:
@@ -161,6 +170,10 @@ func _build_world() -> void:
 	_fox.place(FOX_SPAWN)
 	_fox.scale = Vector3(1.4, 1.4, 1.4)
 	_fox.face(0, -1)
+	_turtle = _Turtle3D.new()
+	_turtle.build()
+	add_child(_turtle)
+	_turtle.place(Vector3i(NEST_AT.x, NEST_AT.y + 1, NEST_AT.z))
 	_setup_camera()
 	_setup_hud()
 
@@ -208,7 +221,7 @@ func _setup_hud() -> void:
 	_status = Label.new()
 	_status.position = Vector2(16, 680)
 	_status.size = Vector2(980, 28)
-	_status.text = "Kitsu on dirt. Face the brick, then 1-6."
+	_status.text = "Kitsu on dirt. Occupied cells are the skill."
 	layer.add_child(_status)
 	var names := ["dash", "ball", "magma", "line", "bite", "ward"]
 	var ids := ["flame_dash", "fireball", "magma_fall", "fire_line", "flame_bite", "heat_ward"]
@@ -278,18 +291,63 @@ func _cast(skill: String) -> void:
 			_cast_ward()
 
 
+func occupancy() -> Array:
+	return _occupied.duplicate()
+
+
+func _set_occupancy(cells: Array) -> void:
+	_occupied = []
+	var seen := {}
+	for p in cells:
+		var c: Vector3i = p
+		var key := "%d,%d,%d" % [c.x, c.y, c.z]
+		if seen.has(key):
+			continue
+		seen[key] = true
+		_occupied.append(c)
+
+
+func _stands_on_occupied(who: Vector3i) -> bool:
+	for p in _occupied:
+		var c: Vector3i = p
+		if c.x == who.x and c.z == who.z:
+			return true
+	return false
+
+
+func _hit_occupancy(dmg: float, skip_fox: bool) -> void:
+	if _fox and not skip_fox and _stands_on_occupied(_fox.cell):
+		_fox.hurt(dmg)
+	if _turtle and _stands_on_occupied(_turtle.cell):
+		_turtle.hurt(dmg)
+	_refresh_hud()
+
+
+func _refresh_hud() -> void:
+	if _status == null:
+		return
+	var fox_hp := 0
+	var tur_hp := 0
+	if _fox:
+		fox_hp = int(round(_fox.hp))
+	if _turtle:
+		tur_hp = int(round(_turtle.hp))
+	_status.text = "occupancy %d cells   Kitsu hp %d   Boulder hp %d" % [_occupied.size(), fox_hp, tur_hp]
+
+
 func _cast_dash() -> void:
 	var path: Array = _dash_path(_fox.cell, _fox.facing)
 	var spine: Array = _facing_spine(_fox.cell, _fox.facing)
 	_apply_dash(path)
 	_scorch_many(_widen(spine))
-	_note("flame_dash: trench %d cells" % spine.size())
+	_set_occupancy(spine)
+	_hit_occupancy(DMG_DASH, true)
+	_note("flame_dash: %d cells" % spine.size())
+	_fx.show_cells(self, spine, 1.4, false)
 	if path.is_empty():
-		_fx.dash_streak(self, _fox.cell, _fox.facing, 0.8, spine)
 		return
 	_busy = true
 	_fox.moving = true
-	_fx.dash_streak(self, _fox.cell, _fox.facing, 1.6, spine)
 	var tw := create_tween()
 	for p in path:
 		var cell: Vector3i = p
@@ -308,12 +366,15 @@ func _cast_fireball() -> void:
 		_note("fireball: out of yard")
 		return
 	if cell_type(start) == BlockCatalog.BRICK:
-		_fx.burst(self, _fx.origin(start))
+		_set_occupancy([start])
+		_fx.burst(self, start)
 		_note("fireball died on brick")
 		return
 	_busy = true
 	_ball = _fx.fireball(self, start, _fox.facing)
 	_scorch_floor(start)
+	_set_occupancy([start])
+	_hit_occupancy(DMG_BALL, true)
 	_note("fireball")
 	_step_ball(start, _fox.facing, 1)
 
@@ -324,8 +385,9 @@ func _step_ball(cell: Vector3i, facing: Vector2i, step: int) -> void:
 		_end_ball("fireball faded")
 		return
 	if cell_type(nxt) == BlockCatalog.BRICK:
+		_set_occupancy([nxt])
 		if _ball:
-			_fx.burst(self, _fx.origin(nxt))
+			_fx.burst(self, nxt)
 		_end_ball("fireball died on brick")
 		return
 	if cell_type(nxt) == BlockCatalog.NEST_ROCK:
@@ -336,10 +398,14 @@ func _step_ball(cell: Vector3i, facing: Vector2i, step: int) -> void:
 		tw.tween_property(_ball, "global_position", _fx.origin(nxt), BALL_STEP_SEC)
 		tw.finished.connect(func() -> void:
 			_scorch_floor(nxt)
+			_set_occupancy([nxt])
+			_hit_occupancy(DMG_BALL, true)
 			_step_ball(nxt, facing, step + 1)
 		)
 	else:
 		_scorch_floor(nxt)
+		_set_occupancy([nxt])
+		_hit_occupancy(DMG_BALL, true)
 		_step_ball(nxt, facing, step + 1)
 
 
@@ -389,28 +455,39 @@ func _end_ball(msg: String) -> void:
 func _cast_magma() -> void:
 	var cells: Array = _blob_cells(_fox.cell, _fox.facing)
 	_apply_magma(cells)
-	_fx.magma(self, cells, 1.8)
-	_note("magma_fall: storm %d cells" % cells.size())
+	_set_occupancy(cells)
+	_hit_occupancy(DMG_MAGMA, false)
+	_fx.show_cells(self, cells, 1.6, true)
+	_note("magma_fall: %d cells" % cells.size())
 
 
 func _cast_line() -> void:
 	var cells: Array = _line_cells(_fox.cell, _fox.facing)
 	_apply_line(cells)
-	_fx.cell_flames(self, cells, 2.0, _fox.facing)
-	_note("fire_line: scorch %d" % cells.size())
+	_set_occupancy(cells)
+	_hit_occupancy(DMG_LINE, true)
+	_fx.show_cells(self, cells, 1.8, true)
+	_note("fire_line: %d cells" % cells.size())
 
 
 func _cast_bite() -> void:
 	var t := _fox.cell + Vector3i(_fox.facing.x, 0, _fox.facing.y)
 	_apply_bite(t)
 	if _in_bounds(t):
-		_fx.bite(self, t, _fox.facing, 0.32)
+		_set_occupancy([t])
+		_hit_occupancy(DMG_BITE, true)
+		_fx.show_cells(self, [t], 0.45, false)
+	else:
+		_set_occupancy([])
 	_note("flame_bite neighbor")
 
 
 func _cast_ward() -> void:
-	_fx.ward(_fox, WARD_LIFE)
-	_note("heat_ward on Kitsu")
+	var cells: Array = _ward_cells(_fox.cell)
+	_set_occupancy(cells)
+	_hit_occupancy(DMG_WARD, true)
+	_fx.show_cells(self, cells, WARD_LIFE, true)
+	_note("heat_ward: %d cells" % cells.size())
 
 
 func _dash_path(from: Vector3i, facing: Vector2i) -> Array:
@@ -504,6 +581,16 @@ func _scorch_many(cells: Array) -> void:
 		_scorch_floor(p)
 
 
+func _ward_cells(from: Vector3i) -> Array:
+	var out: Array = []
+	for dx in range(-1, 2):
+		for dz in range(-1, 2):
+			var p := Vector3i(from.x + dx, from.y, from.z + dz)
+			if _in_bounds(p) and cell_type(p) != BlockCatalog.NEST_ROCK:
+				out.append(p)
+	return out
+
+
 func _line_cells(from: Vector3i, facing: Vector2i) -> Array:
 	var out: Array = []
 	for i in range(1, LINE_LEN + 1):
@@ -541,9 +628,10 @@ func _in_bounds(p: Vector3i) -> bool:
 
 
 func _note(msg: String) -> void:
-	if _status:
-		_status.text = msg
 	printerr("va-skills3d: %s" % msg)
+	_refresh_hud()
+	if _status and _occupied.is_empty():
+		_status.text = msg
 
 
 func _want_test() -> bool:
@@ -623,18 +711,12 @@ func _logic_test() -> String:
 			return "missing item %s" % id
 	if _fox.has_billboard():
 		return "fox is a billboard"
-	var burst := _fx.burst(self, Vector3(2.0, 2.0, 2.0))
-	if burst and _has_box_mesh(burst):
-		return "fx still uses cube embers"
-	if burst:
-		burst.queue_free()
-	var dash := _fx.dash_streak(self, FOX_SPAWN, Vector2i(0, -1), 0.2)
-	if dash and _has_box_mesh(dash):
-		return "dash fx still uses cube embers"
-	if dash:
-		dash.queue_free()
-	if _fx.uses_cube_embers():
-		return "fx still uses cube embers"
+	var probe := _fx.show_cells(self, [Vector3i(2, 1, 2)], 0.2, false)
+	if probe == null or not _has_box_mesh(probe):
+		return "skill fx is not cube language"
+	if _has_quad_mesh(probe):
+		return "skill fx still uses irregular plates"
+	probe.queue_free()
 	if _cam.get_parent() == _fox:
 		return "camera parented to fox"
 	if _fox.cell != FOX_SPAWN:
@@ -679,6 +761,11 @@ func _logic_test() -> String:
 	if spine.size() < 8:
 		return "dash trench too short %d" % spine.size()
 	_scorch_many(_widen(spine))
+	_set_occupancy(spine)
+	if not _occupancy_is_cells(occupancy()):
+		return "dash occupancy is not a Vector3i list"
+	if occupancy().size() < 8:
+		return "dash occupancy too small %d" % occupancy().size()
 	if cell_type(DASH_BRICK) != BlockCatalog.MELTED:
 		return "dash did not open a brick gap"
 	if is_solid(DASH_BRICK):
@@ -716,12 +803,27 @@ func _logic_test() -> String:
 		return "fireball did not meet a brick"
 	if cell_type(BALL_WALL) != BlockCatalog.BRICK:
 		return "fireball must not melt intact brick"
+	_set_occupancy([cur])
+	if occupancy().size() != 1:
+		return "fireball occupancy must be one cell"
+	if typeof(occupancy()[0]) != TYPE_VECTOR3I:
+		return "fireball occupancy is not Vector3i"
 	_fox.place(Vector3i(7, 1, 9))
 	_fox.face(1, 0)
 	var blob: Array = _blob_cells(_fox.cell, _fox.facing)
 	if blob.size() < 12:
 		return "magma storm too small %d" % blob.size()
 	_apply_magma(blob)
+	_set_occupancy(blob)
+	if not _occupancy_is_cells(occupancy()):
+		return "magma occupancy is not a Vector3i list"
+	if occupancy().size() < 12:
+		return "magma occupancy too small %d" % occupancy().size()
+	var hp0 := _fox.hp
+	_fox.place(blob[0])
+	_hit_occupancy(DMG_MAGMA, false)
+	if _fox.hp >= hp0:
+		return "standing on occupied cell did not apply hp"
 	var melted := 0
 	for p in MAGMA_BRICKS:
 		if cell_type(p) == BlockCatalog.MELTED:
@@ -736,6 +838,11 @@ func _logic_test() -> String:
 	if line.size() < 6:
 		return "fire_line too short %d" % line.size()
 	_apply_line(line)
+	_set_occupancy(line)
+	if not _occupancy_is_cells(occupancy()):
+		return "fire_line occupancy is not a Vector3i list"
+	if occupancy().size() < 6:
+		return "fire_line occupancy too small %d" % occupancy().size()
 	var scorched := 0
 	for p in line:
 		var cell: Vector3i = p
@@ -747,13 +854,31 @@ func _logic_test() -> String:
 	_fox.face(-1, 0)
 	var bite := Vector3i(5, 1, 10)
 	_apply_bite(bite)
+	_set_occupancy([bite])
+	if occupancy().size() != 1 or typeof(occupancy()[0]) != TYPE_VECTOR3I:
+		return "bite occupancy must be one Vector3i"
 	if cell_type(Vector3i(5, 0, 10)) != BlockCatalog.SCORCH:
 		return "flame_bite did not scorch neighbor floor"
+	var ward: Array = _ward_cells(FOX_SPAWN)
+	_set_occupancy(ward)
+	if occupancy().size() < 5:
+		return "ward occupancy too small %d" % occupancy().size()
+	if not _occupancy_is_cells(occupancy()):
+		return "ward occupancy is not a Vector3i list"
 	if cell_type(NEST_AT) != BlockCatalog.NEST_ROCK:
 		return "nest_rock was overwritten"
 	_fox.place(FOX_SPAWN)
 	_fox.face(0, -1)
 	return ""
+
+
+func _occupancy_is_cells(cells: Array) -> bool:
+	if cells.is_empty():
+		return false
+	for p in cells:
+		if typeof(p) != TYPE_VECTOR3I:
+			return false
+	return true
 
 
 func _has_box_mesh(n: Node) -> bool:
@@ -762,6 +887,16 @@ func _has_box_mesh(n: Node) -> bool:
 			return true
 	for c in n.get_children():
 		if _has_box_mesh(c):
+			return true
+	return false
+
+
+func _has_quad_mesh(n: Node) -> bool:
+	if n is MeshInstance3D:
+		if (n as MeshInstance3D).mesh is QuadMesh:
+			return true
+	for c in n.get_children():
+		if _has_quad_mesh(c):
 			return true
 	return false
 
