@@ -1,6 +1,6 @@
 extends Node3D
 
-## Vast 3D named-block valley: 岩龟 nest landforms (blobs, bowl, wallows), not boxes or pyramids.
+## Vast 3D named-block valley: dim underground 岩龟 nest, blobs/bowl/wallows, protruding rock fins.
 ## Soils are materials on those forms. WASD/arrows walk, Space/E melts brick in front.
 ## Watch: tools/run_world.sh (Godot only, --skip-boot). Not the 2D stamped map.
 const _Blocks := preload("res://blocks.gd")
@@ -31,6 +31,8 @@ const MOSS_STAIR := Vector3i(38, 1, 53)
 const BASIN_STAIR := Vector3i(128, 1, 97)
 const MUD_STAIR := Vector3i(58, 0, 116)
 const RIM_STAIR := Vector3i(6, 1, 56)
+const FIN_CELL := Vector3i(64, 4, 40)
+const FIN_GAP := Vector3i(64, 1, 45)
 const CAM_OFF := Vector3(14.0, 26.0, 28.0)
 
 var _catalog = _Blocks.new()
@@ -168,35 +170,35 @@ func _build_world() -> void:
 
 
 func _setup_env() -> void:
-	# Lookbook cube-shader-canyon: peach sky, cool fill, warm sun, far layer fog.
+	# Dim underground 岩龟 nest. Cube face-light stays; atmosphere is a den, not desert.
 	_env = Environment.new()
 	_env.background_mode = Environment.BG_COLOR
-	_env.background_color = Color(0.88, 0.70, 0.58)
+	_env.background_color = Color(0.14, 0.16, 0.22)
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	_env.ambient_light_color = Color(0.40, 0.34, 0.52)
-	_env.ambient_light_energy = 0.24
+	_env.ambient_light_color = Color(0.30, 0.32, 0.42)
+	_env.ambient_light_energy = 0.18
 	_env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	_env.tonemap_exposure = 0.92
+	_env.tonemap_exposure = 0.78
 	_env.fog_enabled = true
-	_env.fog_light_color = Color(0.66, 0.54, 0.60)
-	_env.fog_density = 0.0032
-	_env.fog_aerial_perspective = 0.72
-	_env.fog_sun_scatter = 0.10
-	_env.fog_sky_affect = 0.40
+	_env.fog_light_color = Color(0.12, 0.14, 0.20)
+	_env.fog_density = 0.0046
+	_env.fog_aerial_perspective = 0.85
+	_env.fog_sun_scatter = 0.02
+	_env.fog_sky_affect = 0.55
 	var windowed := DisplayServer.get_name() != "headless"
 	_env.ssao_enabled = windowed
-	_env.ssao_radius = 2.2
-	_env.ssao_intensity = 2.4
-	_env.ssao_power = 1.6
+	_env.ssao_radius = 2.6
+	_env.ssao_intensity = 3.2
+	_env.ssao_power = 1.8
 	var we := WorldEnvironment.new()
 	we.environment = _env
 	add_child(we)
 	_sun = DirectionalLight3D.new()
-	_sun.rotation_degrees = Vector3(-32.0, 58.0, 0.0)
-	_sun.light_energy = 1.70
-	_sun.light_color = Color(1.0, 0.84, 0.52)
+	_sun.rotation_degrees = Vector3(-24.0, 48.0, 0.0)
+	_sun.light_energy = 0.62
+	_sun.light_color = Color(0.68, 0.76, 0.90)
 	_sun.shadow_enabled = windowed
-	_sun.shadow_blur = 1.0
+	_sun.shadow_blur = 1.2
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	_sun.directional_shadow_max_distance = 400.0
 	add_child(_sun)
@@ -271,6 +273,7 @@ func _stamp_valley() -> void:
 	_stamp_moss_ridge()
 	_stamp_clay_shelf()
 	_stamp_nest()
+	_stamp_fins()
 	_stamp_known_steps()
 	_stamp_brick()
 	_stamp_rim()
@@ -405,6 +408,57 @@ func _stamp_nest() -> void:
 		for z in range(44, 49):
 			if _in_blob(x, z, 237, 46, 5, 2, 91):
 				_column_to(x, z, 2, _Blocks.NEST_ROCK)
+
+
+func _stamp_fins() -> void:
+	# Vertical cave walls / fins. Stick up, block sight, walk beside or through a gap.
+	_fin(206, 14, 206, 44, 4, _Blocks.NEST_ROCK, 101, 0.40, 0.55)
+	_fin(214, 12, 236, 12, 3, _Blocks.NEST_ROCK, 102, 0.38, 0.52)
+	_fin(230, 34, 230, 56, 4, _Blocks.NEST_ROCK, 103, 0.58, 0.70)
+	_fin(74, 108, 74, 134, 4, _Blocks.RIM, 104, 0.36, 0.48)
+	_fin(154, 40, 154, 54, 4, _Blocks.RIM, 105, 0.42, 0.55)
+	_fin(154, 60, 154, 78, 3, _Blocks.RIM, 106, 0.40, 0.52)
+	_fin(188, 72, 212, 72, 3, _Blocks.NEST_ROCK, 107, 0.34, 0.48)
+	_fin(108, 64, 108, 86, 4, _Blocks.RIM, 108, 0.38, 0.50)
+	# Known test fin: N-S rim wall with a 2-cell gap you walk through.
+	for z in range(38, 53):
+		if z >= 44 and z <= 46:
+			continue
+		_column_to(64, z, 4, _Blocks.RIM)
+		if z % 3 == 0:
+			_column_to(65, z, 3, _Blocks.RIM)
+
+
+func _fin(ax: int, az: int, bx: int, bz: int, peak: int, id: String, salt: int, gap0: float, gap1: float) -> void:
+	var steps := maxi(absi(bx - ax), absi(bz - az)) + 1
+	var span := maxi(steps - 1, 1)
+	for i in steps:
+		var t := float(i) / float(span)
+		if t >= gap0 and t <= gap1:
+			continue
+		var x := int(round(lerpf(float(ax), float(bx), t)))
+		var z := int(round(lerpf(float(az), float(bz), t)))
+		if x == NEST_STAIR.x and z >= NEST_STAIR.z - 8 and z <= NEST_STAIR.z:
+			continue
+		if x == TURTLE_CELL.x and z == TURTLE_CELL.z:
+			continue
+		var n := _hash01(x, z, salt)
+		if t < 0.07 or t > 0.93:
+			if n < 0.42:
+				continue
+		var h := peak
+		if n < 0.28:
+			h = peak - 1
+		h = clampi(h, 3, peak)
+		_column_to(x, z, h, id)
+		if n > 0.64:
+			var px := 0
+			var pz := 0
+			if absi(bz - az) >= absi(bx - ax):
+				px = 1
+			else:
+				pz = 1
+			_column_to(x + px, z + pz, maxi(h - 1, 3), id)
 
 
 func _stamp_rim() -> void:
@@ -895,16 +949,33 @@ func _logic_test() -> String:
 		return "map not vast enough for thunderbolt travel %dx%d" % [SX, SZ]
 	if _env == null:
 		return "missing environment"
-	if _env.background_color.b > _env.background_color.r:
+	if _env.background_color.r > 0.65 and _env.background_color.g > 0.50:
+		return "sky is desert peach"
+	if _env.background_color.b > 0.70 and _env.background_color.g > 0.60:
 		return "sky is default blue"
+	if _env.background_color.v > 0.45:
+		return "sky too bright for a den"
 	if _env.ambient_light_color.b < _env.ambient_light_color.r:
 		return "ambient not cool shade"
 	if _env.ambient_light_energy > 0.45:
 		return "ambient washes out basin shadows"
 	if not _env.fog_enabled:
 		return "no far layer fog"
-	if _sun == null or _sun.light_energy < 1.2:
-		return "sun too weak"
+	if _sun == null or _sun.light_energy > 1.05:
+		return "sun too desert-bright"
+	if _sun.light_energy < 0.30:
+		return "sun missing"
+	if _sun.light_color.g > _sun.light_color.b + 0.20:
+		return "sun too yellow-sand"
+	if cell_type(FIN_CELL) != _Blocks.RIM:
+		return "protruding rock wall missing"
+	if not is_solid(FIN_CELL):
+		return "fin not solid"
+	if is_solid(FIN_GAP):
+		return "fin has no walk-through gap"
+	var through_fin := resolve_step(Vector3i(63, 1, 45), 1, 0)
+	if through_fin != FIN_GAP:
+		return "cannot walk through fin gap dest=%s" % through_fin
 	var dirt_mesh := _grid.mesh_library.get_item_mesh(_catalog.item_id(_Blocks.DIRT))
 	if dirt_mesh == null or dirt_mesh.get_surface_count() < 1:
 		return "dirt mesh missing"
